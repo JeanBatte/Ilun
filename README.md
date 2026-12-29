@@ -1,0 +1,206 @@
+<p align="center"><img src="pet/logo/ilun-a-dark.png" alt="Ilun" width="320"></p>
+
+# Ilun
+
+Ilun is a small pixel-art companion that lives on a desk. It runs on a cheap ESP32 touchscreen board, grows up over time, plays mini-games, earns new rooms for its house, and reacts to what [Claude Code](https://claude.com/claude-code) is doing on your computer.
+
+The same companion also lives in the browser: a simulator mirrors the device, and a creator lets you design your own animal, its two human friends and the colours of its house.
+
+<p align="center">
+  <img src="pet/docs/home.png" alt="The companion at home during the day" width="32%">
+  <img src="pet/docs/game.png" alt="A mini-game" width="32%">
+  <img src="pet/docs/evening.png" alt="Evening, while Claude Code is working" width="32%">
+</p>
+
+Design rules that shaped everything:
+
+- Always positive. The companion is never sad for long, never punished, and never dies. When it gets very old it is simply reborn.
+- Surprises stay surprises. Part of the fun is discovering what it does, so rare events are deliberately not listed here. Read `pet.h` if you want spoilers.
+- The on-screen language is French. Code, file names and this documentation are in English.
+
+This is a working prototype built for one household. It is shared so that anyone interested can pick it up, adapt it or build on it.
+
+## What it does
+
+| Area | Details |
+| --- | --- |
+| Life | Four needs (food, energy, mood, cleanliness), four life stages from baby to elder, a personality made of five traits that drift with how you treat it |
+| Care | Feeding, bath, herbal tea, praise, lights out, gentle discipline |
+| Games | Four mini-games played on the touchscreen |
+| House | Seven rooms bought with embers, the in-game currency earned by playing and caring; day and night versions follow the real time |
+| Family | A second cat and two human characters drop by for short scenes |
+| Claude Code | The companion shows when Claude is working, waiting for you or done, with speech bubbles and a coloured glow on the back LED |
+| Connectivity | Wi-Fi setup from a captive portal or over Bluetooth, time from NTP, over-the-air firmware updates |
+
+## Hardware
+
+The firmware targets the ESP32-2432S028R, widely sold as the "Cheap Yellow Display" (CYD): an ESP32 with a 320x240 resistive touchscreen, an RGB LED, a light sensor, a microSD slot and a speaker connector.
+
+| Function | Pins |
+| --- | --- |
+| Display (HSPI) | MISO 12, MOSI 13, SCLK 14, CS 15, DC 2, backlight 21 |
+| Touch XPT2046 (VSPI) | IRQ 36, MOSI 32, MISO 39, CLK 25, CS 33 |
+| RGB LED (active low) | R 4, G 16, B 17 |
+| Light sensor | 34 |
+| Speaker | 26 |
+| microSD | CS 5, SCK 18, MISO 19, MOSI 23 |
+| BOOT button | 0 |
+
+Boards sold under the same name ship with different display controllers, so there are three build environments. If the picture is white, washed out or has wrong colours, try another one.
+
+| Environment | Display driver |
+| --- | --- |
+| `cyd_b` (default) | ILI9341 |
+| `cyd` | ILI9341, alternative init |
+| `cyd2usb` | ST7789 |
+
+## Building and flashing
+
+You need [PlatformIO](https://platformio.org/). Dependencies are fetched on the first build.
+
+```bash
+cd pet/firmware
+cp secrets.example.ini secrets.ini
+pio run -e cyd_b -t upload
+```
+
+`secrets.ini` holds the password that protects over-the-air updates. Choose your own; the file is ignored by git.
+
+Once the board has joined your Wi-Fi it answers as `ilun.local`, and later updates no longer need the cable:
+
+```bash
+pio run -e cyd_b_wifi -t upload
+```
+
+### Lab build
+
+The `lab` and `lab_wifi` environments add features that are still experimental (see `src/lab.h`):
+
+- glow on the back LED following Claude Code activity
+- BOOT button: short press turns the screen off or on, a three second press opens Wi-Fi setup
+- Wi-Fi provisioning over Bluetooth LE, protected by a six digit passkey shown on screen
+- screen dimming in a dark room using the light sensor
+- sounds on the speaker connector
+- backup of the companion to a microSD card
+- two nearby devices discover each other over ESP-NOW and their companions visit
+
+The first four have been tested on the prototype. Sounds, microSD backup and visits between devices are written but have not been tested on real hardware yet.
+
+## First start
+
+With no Wi-Fi configured the board opens an access point named `Ilun` and shows the steps on screen. Connect to it, pick your network on the page that opens, and the board joins your Wi-Fi. Wi-Fi is optional: without it the companion still lives, it only loses the real time of day, updates over the air and the Claude Code link over the network.
+
+Settings (brightness and clock, plus sound and glow in the lab build) are behind the `i` button on the screen.
+
+## Claude Code link
+
+`pet/link/ilun_link.py` is a small daemon with no dependencies on macOS and Linux (`pyserial` on Windows). It watches a state file and forwards it to the board over USB serial or Wi-Fi.
+
+1. Merge the hooks from `pet/link/claude-settings.json` into your `~/.claude/settings.json`. They write `work`, `wait` or `idle` to `~/.ilun/etat` as Claude Code starts working, asks for you, or stops.
+2. Run the daemon:
+
+```bash
+python3 pet/link/ilun_link.py
+```
+
+It finds the board on its own. Use `--port` or `--host` to point it somewhere specific.
+
+The protocol is one text line per message, identical over serial (115200 baud) and UDP port 4210:
+
+| Message | Meaning |
+| --- | --- |
+| `PING` | The board answers `PONG ilun 5` |
+| `C:work` | Claude is working |
+| `C:wait` | Claude is waiting for the user |
+| `C:error` | Something needs attention |
+| `C:idle` | Nothing in progress |
+
+Anything able to send these lines can drive the companion, so the link is easy to adapt to other tools.
+
+## The website
+
+The site is static: no build step, no server code, and everything is stored in the browser's local storage.
+
+```bash
+python3 -m http.server 8765 --directory pet
+```
+
+Then open `http://localhost:8765`.
+
+| Page | Role |
+| --- | --- |
+| `index.html` | Your companions, and Wi-Fi provisioning of a device over Web Bluetooth |
+| `simulator.html` | The device in the browser, with the same rules as the firmware |
+| `editor.html` | The creator: species, colours, markings, the two human characters, room colours and furniture |
+
+Seven species are available: cat, dog, rabbit, mouse, bird, iguana and spider.
+
+<p align="center"><img src="pet/docs/creator.jpg" alt="The creator" width="48%"> <img src="pet/docs/species.png" alt="The seven species" width="48%"></p>
+
+## How it is built
+
+### Firmware
+
+`main.cpp` handles the screen, touch, menus, games, Wi-Fi and the link. `pet.h` is the companion itself: needs, traits, ageing, and what it decides to do next. It has no dependency on the display, which is why the simulator can follow the same rules.
+
+The screen is drawn in six horizontal bands of 40 pixels through a single sprite buffer, so a full 16-bit frame never has to fit in RAM.
+
+Artwork is stored as 4-bit indexed sprites with a 16 colour palette per character, run-length encoded (`*_z.h`). This divides their size by about four and leaves room for two firmware slots, which over-the-air updates require.
+
+Rooms are not bitmaps: each one is a list of coloured rectangles with a mode (normal, sky, day only, night only, lamp glow), which makes them tiny and lets the night version be computed.
+
+<p align="center"><img src="pet/docs/rooms.png" alt="The seven rooms" width="70%"></p>
+
+The companion is saved in NVS flash.
+
+### Art pipeline
+
+All artwork is generated by Python scripts using only the standard library. There are no hand-edited image files.
+
+| Script | Produces |
+| --- | --- |
+| `make_pet.py` | The main character: every pose, species and life stage |
+| `family.py` | The second cat and the two human characters |
+| `export_firmware.py`, `export_iansa.py` | C headers for the firmware |
+| `compress.py` | Run-length encoded headers, to run after any export |
+| `decor.py` | The seven rooms, for both the firmware (`decor.h`) and the site (`decor.js`) |
+| `objects.py` | Small objects such as food and game items |
+| `editor.py` | The recolourable sheets used by the creator (takes several minutes) |
+| `sheet.py` | Contact sheets of the rooms, for visual checks |
+| `logo/logo.py`, `logo/akazias.py` | The logo and the boot screen |
+
+Run them with `python3 -I` from the `pet` directory. Preview images go to `pet/previews/`, which is not tracked.
+
+### Repository layout
+
+```
+pet/
+  firmware/        PlatformIO project
+  link/            Claude Code link daemon and hook example
+  editor/          Sheets and scripts used by the creator
+  docs/            Screenshots for this page
+  family/ stages/  Character sheets used by the simulator
+  logo/            Logo sources and renders
+  *.html *.js      The website
+  *.py             The art pipeline
+```
+
+## Status and ideas
+
+Working today: the firmware on the prototype, the simulator, the creator, the Claude Code link.
+
+Not done yet, and good places to start if you want to contribute:
+
+- loading a companion designed in the creator onto a device (today the firmware ships with one built-in character)
+- accounts, so a companion follows you between browsers and devices
+- English and other languages for the on-screen text
+- testing sounds, microSD backup and device-to-device visits on hardware
+- a printable case
+
+## License
+
+MIT, see [LICENSE](LICENSE). This covers the code and the artwork in this repository.
+
+## Credits
+
+Made by Akazias IT. Ilun is named after a real black cat.
