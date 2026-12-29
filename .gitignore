@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+.pio/
+pet/firmware/secrets.ini
+.claude/settings.local.json
+pet/previews/
+pet/firmware/src/sprites.h
+pet/firmware/src/family.h
+pet/firmware/src/iansa.h
+pet/chat-noir-dragon.zip

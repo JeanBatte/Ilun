@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mode créateur</title>
+<style>
+  body { margin: 0; background: #15131c; color: #d8d3ea; font: 14px/1.5 -apple-system, system-ui, sans-serif;
+         display: flex; flex-wrap: wrap; gap: 28px; padding: 28px; justify-content: center; align-items: flex-start; }
+  @media (min-width: 1180px) { .left { position: sticky; top: 28px; } }
+  .device { background: #2a2636; padding: 18px 18px 22px; border-radius: 22px; box-shadow: 0 10px 40px #0008; }
+  canvas { display: block; width: 640px; height: auto; aspect-ratio: 4 / 3; max-width: 100%; image-rendering: pixelated; border-radius: 6px; background: #000; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; align-items: center; }
+  .panel { width: 400px; max-width: 100%; }
+  .left { max-width: 100%; }
+  @media (max-width: 720px) { body { padding: 12px; gap: 14px; } .device { padding: 8px 8px 10px; border-radius: 14px; } .left { position: sticky; top: 0; z-index: 2; background: #15131c; padding-bottom: 6px; } #anims { display: none; } button { padding: 8px 12px; } .sw { width: 30px; height: 30px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #efeaff; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #a79fc4; margin: 22px 0 8px; border-top: 1px solid #2f2a40; padding-top: 14px; }
+  p.hint { margin: 0; color: #8f88ab; font-size: 13px; }
+  label.f { display: flex; align-items: center; gap: 8px; margin: 7px 0; flex-wrap: wrap; }
+  label.f > span:first-child { width: 86px; color: #b9b2d4; flex: none; }
+  button, input[type=text] { font: inherit; background: #3a3450; color: #e8e4f6; border: 1px solid #544c73; border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover { background: #463f60; }
+  button.on { background: #7a45d6; border-color: #a884ef; }
+  button.go { background: #e8873a; border-color: #f6ad6f; color: #20140a; font-weight: 600; padding: 8px 14px; }
+  .sw { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #15131c; outline: 1px solid #544c73; padding: 0; }
+  .sw.on { outline: 2px solid #fff; }
+  input[type=color] { width: 30px; height: 28px; padding: 0; border: 1px solid #544c73; border-radius: 6px; background: #3a3450; cursor: pointer; }
+  input[type=text] { width: 130px; }
+  a { color: #c9b3ff; }
+  .tabs { display: flex; gap: 6px; margin: 16px 0 0; border-bottom: 1px solid #2f2a40; padding-bottom: 12px; }
+  .tabs button { padding: 7px 14px; }
+  #form h2:first-child { border-top: 0; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="left">
+  <div class="device"><canvas id="lcd" width="320" height="240"></canvas></div>
+  <div class="row" id="ages"></div>
+  <div class="row" id="anims"></div>
+  <div class="row" id="moments"></div>
+</div>
+<div class="panel">
+  <p class="hint"><a href="index.html">← Mes compagnons</a></p>
+  <h1>Mode créateur</h1>
+  <p class="hint">Son apparence, ses proches et sa maison. Tout s'enregistre au fur et à mesure.</p>
+  <div class="row">
+    <button id="rand">Au hasard</button><button id="p-ilun">Modèle Ilun</button><button id="p-iansa">Modèle Iansa</button>
+    <button class="go" id="try">Le voir vivre</button>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="form"></div>
+</div>
+<script src="editor/roles.js"></script>
+<script src="editor/character.js"></script>
+<script src="decor.js"></script>
+<script src="companions.js"></script>
+<script>
+const cv = document.getElementById("lcd"), g = cv.getContext("2d");
+g.imageSmoothingEnabled = false;
+let me = Companions.find(new URLSearchParams(location.search).get("c"));
+if (!me) { me = Companions.create(); me.character.name = "Nouveau"; Companions.save(me); history.replaceState(null, "", "?c=" + me.id); }
+const persist = () => Companions.save(me);
+let tab = "Personnage", room = 0, moment = "Jour", rooms = Decor.rooms(me.decor);
+let cfg = me.character, stage = "adult", anim = "Repos", sheets = { cat: null, figs: [null, null] }, token = 0;
+
+const FUR = ["#1c1a26", "#7c8294", "#f2ede4", "#d98a3c", "#8a5a3a", "#e9c58f", "#3d6b5c", "#b04a5a", "#5a4a9a"];
+const BRIGHT = ["#ffc928", "#60e8d0", "#7ad36b", "#6aa8ff", "#ff7a59", "#e88ad6", "#8048e0", "#4896ec", "#f0e2c4", "#ffe066", "#ff5a6a"];
+const HAIR = ["#462c26", "#1f1a1c", "#8a5a3a", "#f8de8c", "#c9552c", "#9aa0ad", "#e88ad6", "#4896ec"];
+const SKIN = ["#f6d0b2", "#fbe3cf", "#e3b08a", "#c08a62", "#8a5a3e", "#5e3b28"];
+const CLOTH = ["#beb0ea", "#26aab8", "#3e5496", "#c67048", "#faf6ec", "#ff8fb1", "#2f2a36", "#e2574c", "#f2c230", "#5fae5a"];
+const EYES = ["#34283a", "#3468a8", "#4f8a4a", "#7a4a2a", "#8a8f98"];
+const MARKS = [["", "Aucune"], ["bolt", "Éclair"], ["star", "Étoile"], ["moon", "Lune"], ["heart", "Cœur"]];
+const CAT_FIELDS = [["fur", "Pelage", "color", FUR], ["eye", "Yeux", "color", BRIGHT], ["wing", "Accent", "color", BRIGHT], ["wings", "Ailes", "bool"],
+                    ["horns", "Cornes", "bool"], ["horn", "Couleur cornes", "color", BRIGHT], ["mark", "Marque", "pick", MARKS], ["markColor", "Couleur marque", "color", BRIGHT]];
+const FIG_FIELDS = [["name", "Prénom", "text"], ["hair", "Cheveux", "color", HAIR], ["skin", "Peau", "color", SKIN], ["eye", "Yeux", "color", EYES], ["glasses", "Lunettes", "bool"],
+                    ["top", "Haut", "color", CLOTH], ["legs", "Bas", "color", CLOTH], ["shoes", "Chaussures", "color", CLOTH]];
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function field(obj, [key, label, type, choices]) {
+  const row = el("label", { className: "f" }, el("span", { textContent: label }));
+  const set = v => { obj[key] = v; changed(); };
+  if (type === "text") row.append(el("input", { type: "text", value: obj[key] || "", maxLength: 12, oninput: e => { obj[key] = e.target.value; persist(); } }));
+  if (type === "bool") for (const [v, t] of [[true, "Oui"], [false, "Non"]]) row.append(el("button", { textContent: t, className: obj[key] === v ? "on" : "", onclick: () => set(v) }));
+  if (type === "pick") for (const [v, t] of choices) row.append(el("button", { textContent: t, className: obj[key] === v ? "on" : "", onclick: () => set(v) }));
+  if (type === "color") {
+    for (const c of choices) { const b = el("button", { className: "sw" + (obj[key] === c ? " on" : ""), title: c, onclick: () => set(c) }); b.style.background = c; row.append(b); }
+    row.append(el("input", { type: "color", value: obj[key], title: "Autre couleur", oninput: e => { obj[key] = e.target.value; refresh(); } }));
+  }
+  return row;
+}
+const DECO = ["#f0e6d4", "#eceae8", "#d9e4ec", "#cfe3d2", "#f1d9c9", "#cc7450", "#c85838", "#188c84", "#3e5496", "#7a45d6", "#96c4a2", "#c69462", "#604232", "#b2563e", "#7c746c", "#2f2a36"];
+function tintRow(n, i, k) {
+  const original = Decor.toHex(k.tints[0]), choices = me.decor[n] || {}, cur = choices[i] || original;
+  const set = v => { const c = me.decor[n] || (me.decor[n] = {}); if (v) c[i] = v; else delete c[i]; persist(); rooms = Decor.rooms(me.decor); build(); };
+  const row = el("label", { className: "f" }, el("span", { textContent: k.name }));
+  for (const c of [original, ...DECO.filter(c => c !== original).slice(0, 11)]) { const b = el("button", { className: "sw" + (cur === c ? " on" : ""), title: c === original ? "Couleur d'origine" : c, onclick: () => set(c === original ? null : c) }); b.style.background = c; row.append(b); }
+  row.append(el("input", { type: "color", value: cur, title: "Autre couleur", oninput: e => { (me.decor[n] || (me.decor[n] = {}))[i] = e.target.value; persist(); rooms = Decor.rooms(me.decor); } }));
+  return row;
+}
+const of = n => (/^[aeiouyhéèAEIOUYHÉÈ]/.test(n) ? "d'" : "de ") + n;
+const roomName = n => n === 2 ? "Chambre " + of(cfg.figs[1].name || "petit") : n === 4 ? "Chambre " + of(cfg.figs[0].name || "grand") : Decor.NAMES[n];
+function build() {
+  const form = document.getElementById("form"); form.replaceChildren();
+  document.getElementById("tabs").replaceChildren(...["Personnage", "Figurants", "Décors"].map(t => el("button", { textContent: t, className: tab === t ? "on" : "", onclick: () => { tab = t; build(); } })));
+  if (tab === "Personnage") {
+    const mySpecies = cfg.cat.species || "cat", info = Character.SPECIES.find(e => e[0] === mySpecies);
+    const choose = e => { cfg.cat.species = e[0]; Object.assign(cfg.cat, e[3], e[0] === "cat" ? {} : { wings: false, horns: false }); changed(); };
+    form.append(el("h2", { textContent: "Le compagnon" }), field(cfg, ["name", "Nom", "text"]),
+      el("label", { className: "f" }, el("span", { textContent: "Animal" }), ...Character.SPECIES.map(e => el("button", { textContent: e[1], className: mySpecies === e[0] ? "on" : "", onclick: () => choose(e) }))),
+      ...CAT_FIELDS.map(f => field(cfg.cat, f)),
+      el("p", { className: "hint", textContent: `Changer d'animal lui donne ses couleurs naturelles, sans ailes ni cornes ; tout se retouche ensuite. L'accent colore : ${info[2]}${info[2] === "ailes" ? "" : ", et les ailes"}.` }));
+  }
+  if (tab === "Figurants") cfg.figs.forEach((f, n) => form.append(el("h2", { textContent: n ? "Le petit" : "Le grand" }), ...FIG_FIELDS.map(x => field(f, x))));
+  if (tab === "Décors") {
+    form.append(el("h2", { textContent: "La maison" }),
+      el("div", { className: "row" }, ...Decor.NAMES.map((_, n) => el("button", { textContent: roomName(n), className: room === n ? "on" : "", onclick: () => { room = n; build(); } }))),
+      el("h2", { textContent: roomName(room) }), ...Decor.KEYS[room].map((k, i) => tintRow(room, i, k)),
+      el("p", { className: "hint", textContent: "La première pastille rend la couleur d'origine." }),
+      el("h2", { textContent: "Meubles et objets" }),
+      el("div", { className: "row" }, ...Decor.OBJECTS[room].map(name => {
+        const removed = (me.decor[room] || {}).removed || [], present = !removed.includes(name);
+        return el("button", { textContent: name, className: present ? "on" : "", title: present ? "Retirer" : "Remettre", onclick: () => {
+          const c = me.decor[room] || (me.decor[room] = {});
+          c.removed = present ? [...removed, name] : removed.filter(x => x !== name);
+          if (!c.removed.length) delete c.removed;
+          persist(); rooms = Decor.rooms(me.decor); build();
+        } });
+      })),
+      el("p", { className: "hint", textContent: "Touchez un objet pour le retirer ou le remettre. Ajouter de nouveaux meubles viendra ensuite." }),
+      el("div", { className: "row" }, el("button", { textContent: "Tout remettre d'origine dans cette pièce", onclick: () => { delete me.decor[room]; persist(); rooms = Decor.rooms(me.decor); build(); } })));
+  }
+}
+async function refresh() {
+  persist();
+  const mine = ++token, r = await Promise.all([Character.cat(cfg, stage), Character.fig(cfg, 0), Character.fig(cfg, 1)]);
+  if (mine === token) sheets = { cat: r[0], figs: [r[1], r[2]] };
+}
+const changed = () => { build(); refresh(); };
+
+const ANIMS = { "Repos": [0, 6, 5500], "Court": [1, 8, 1060], "Content": [4, 5, 840], "Travaille": [7, 6, 820], "Mange": [11, 4, 600],
+                "Dort": [12, 2, 2600], "Ronronne": [13, 4, 800], "Boude": [14, 2, 3000], "Crache du feu": [16, 3, 450] };
+const FLOOR = 204;
+function draw(now) {
+  const dim = moment === "Jour" ? 0 : moment === "Soir" ? 0.62 : 1, deco = tab === "Décors";
+  g.fillStyle = "#1c1a26"; g.fillRect(0, 0, 320, 240);
+  Decor.paint(g, rooms[deco ? room : 0], dim, moment === "Dodo");
+  const t = now / 1000, [row, n, ms] = ANIMS[anim], col = Math.floor(now % ms / ms * n);
+  sheets.figs.forEach((s, i) => {
+    if (!s || tab !== "Figurants") return;
+    const wave = (t + i * 3) % 7 < 1.2, pose = wave ? 4 : (t + i) % 3.5 < 0.15 ? 1 : 0;
+    g.drawImage(s, pose * 96, 0, 96, 108, (i ? 274 : 46) - 96, FLOOR - 215, 192, 216);
+  });
+  if (sheets.cat && !deco) g.drawImage(sheets.cat, col * 64, row * 69, 64, 69, 64, FLOOR - 206, 192, 207);
+  if (cfg.name && !deco) {
+    g.font = "bold 11px ui-monospace, Menlo, monospace"; g.textAlign = "center"; g.textBaseline = "top";
+    const w = Math.ceil(g.measureText(cfg.name).width) + 14;
+    g.fillStyle = "#15131c"; g.fillRect(160 - w / 2, 6, w, 18); g.fillStyle = "#ffe066"; g.fillText(cfg.name, 160, 10);
+  }
+  requestAnimationFrame(draw);
+}
+
+function bar(id, names, get, set, labels = {}) {
+  const box = document.getElementById(id);
+  const paint = () => box.replaceChildren(...names.map(n => el("button", { textContent: labels[n] || n, className: get() === n ? "on" : "", onclick: () => { set(n); paint(); } })));
+  paint();
+}
+bar("ages", Character.STAGES, () => stage, v => { stage = v; refresh(); }, { baby: "chaton", young: "jeune", adult: "adulte", elder: "vieux" });
+bar("anims", Object.keys(ANIMS), () => anim, v => { anim = v; });
+bar("moments", ["Jour", "Soir", "Dodo"], () => moment, v => { moment = v; });
+
+const pick = a => a[Math.floor(Math.random() * a.length)];
+document.getElementById("rand").onclick = () => {
+  Object.assign(cfg.cat, { species: pick(Character.SPECIES)[0], fur: pick(FUR), eye: pick(BRIGHT), wings: Math.random() < 0.7, wing: pick(BRIGHT), horns: Math.random() < 0.7, horn: pick(BRIGHT),
+                            mark: pick(MARKS)[0], markColor: pick(BRIGHT) });
+  for (const f of cfg.figs) Object.assign(f, { hair: pick(HAIR), skin: pick(SKIN), eye: pick(EYES), glasses: Math.random() < 0.4, top: pick(CLOTH), legs: pick(CLOTH), shoes: pick(CLOTH) });
+  changed();
+};
+const preset = extra => { cfg = me.character = JSON.parse(JSON.stringify(Character.DEFAULT)); Object.assign(cfg, extra.name ? { name: extra.name } : {}); Object.assign(cfg.cat, extra.cat || {}); changed(); };
+document.getElementById("p-ilun").onclick = () => preset({});
+document.getElementById("p-iansa").onclick = () => preset({ name: "Iansa", cat: { fur: "#7c8294", eye: "#60e8d0", wing: "#4896ec", horn: "#e8eef8", mark: "bolt", markColor: "#ffe066" } });
+document.getElementById("try").onclick = () => { persist(); location.href = "simulator.html?c=" + me.id; };
+
+build(); refresh(); requestAnimationFrame(draw);
+</script>
+</body>
+</html>

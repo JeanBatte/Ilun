@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mes compagnons</title>
+<style>
+  body { margin: 0; background: #15131c; color: #d8d3ea; font: 15px/1.5 -apple-system, system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 24px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; color: #efeaff; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #a79fc4; margin: 40px 0 12px; }
+  p { margin: 0 0 10px; color: #a79fc6; max-width: 62ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; margin-top: 22px; }
+  .card { background: #211e2d; border: 1px solid #2f2a40; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .card canvas { width: 100%; aspect-ratio: 320 / 208; image-rendering: pixelated; border-radius: 8px; background: #000; display: block; }
+  .card h3 { margin: 0; font-size: 18px; color: #efeaff; }
+  .card .meta { font-size: 13px; color: #8f88ab; margin: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button, a.btn { font: inherit; background: #3a3450; color: #e8e4f6; border: 1px solid #544c73; border-radius: 8px; padding: 7px 13px; cursor: pointer; text-decoration: none; }
+  button:hover, a.btn:hover { background: #463f60; }
+  a.go, button.go { background: #e8873a; border-color: #f6ad6f; color: #20140a; font-weight: 600; }
+  a.go:hover, button.go:hover { background: #f09a52; }
+  button.quiet { background: none; border-color: transparent; color: #8f88ab; margin-left: auto; }
+  .new { border-style: dashed; align-items: center; justify-content: center; min-height: 240px; text-align: center; }
+  .box { background: #1b1926; border: 1px solid #2f2a40; border-radius: 12px; padding: 16px 18px; }
+  .box p:last-child { margin-bottom: 0; }
+  .box strong { color: #efeaff; }
+  input { font: inherit; background: #262233; color: #efeaff; border: 1px solid #544c73; border-radius: 8px; padding: 7px 10px; margin-top: 4px; width: 200px; max-width: 100%; }
+  label { font-size: 13px; color: #a79fc6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mes compagnons</h1>
+  <p>Créez un compagnon, donnez-lui des proches et une maison, puis laissez-le vivre ici ou sur son appareil.</p>
+  <div class="grid" id="list"></div>
+
+  <h2>Mes appareils</h2>
+  <div class="box">
+    <p><strong>Installer un appareil par Bluetooth.</strong> Sur l'appareil, ouvrez « i », « Wi-Fi », puis « Régler le Wi-Fi » (ou appuyez 3 secondes sur le bouton au dos). Un code à six chiffres s'affiche.</p>
+    <form id="ble" class="row" style="align-items: end; margin: 12px 0">
+      <label>Wi-Fi de la maison<br><input id="ssid" maxlength="32" autocapitalize="off" autocomplete="off" required></label>
+      <label>Mot de passe du Wi-Fi<br><input id="pass" type="password" maxlength="63" autocomplete="off"></label>
+      <button class="go">Envoyer à l'appareil</button>
+    </form>
+    <p id="ble-state">Le mot de passe va directement de cette page à l'appareil, par une liaison chiffrée. Il n'est enregistré nulle part ailleurs.</p>
+    <p>Choisir quel compagnon habite l'appareil viendra ensuite ; un compagnon vit à un seul endroit à la fois.</p>
+  </div>
+
+  <h2>Mon compte</h2>
+  <div class="box">
+    <p>Vos compagnons sont enregistrés dans ce navigateur uniquement. Le compte en ligne, qui les suivra d'un écran à l'autre et jusqu'à l'appareil, n'est pas encore en place.</p>
+  </div>
+</main>
+<script src="editor/roles.js"></script>
+<script src="editor/character.js"></script>
+<script src="decor.js"></script>
+<script src="companions.js"></script>
+<script>
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const AGES = [["baby", 120], ["young", 600], ["adult", 6600], ["elder", Infinity]], AGE_LABELS = { baby: "chaton", young: "jeune", adult: "adulte", elder: "vieux sage" };
+const FUR = ["#1c1a26", "#7c8294", "#f2ede4", "#d98a3c", "#8a5a3a", "#e9c58f", "#3d6b5c", "#b04a5a", "#5a4a9a"];
+const BRIGHT = ["#ffc928", "#60e8d0", "#7ad36b", "#6aa8ff", "#ff7a59", "#e88ad6", "#8048e0", "#4896ec", "#f0e2c4"];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+async function thumbnail(cv, c, stage) {
+  const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
+  Decor.paint(g, Decor.rooms(c.decor)[0]);
+  const sheet = await Character.cat(c.character, stage);
+  g.drawImage(sheet, 0, 0, 64, 69, 64, 204 - 206, 192, 207);
+}
+function card(c) {
+  const life = Companions.life(c.id), h = life ? life.age / 3600 : 0, stage = AGES.find(a => h < a[1])[0];
+  const cv = el("canvas", { width: 320, height: 208 });
+  thumbnail(cv, c, stage);
+  const meta = life ? `${AGE_LABELS[stage]} · ${h < 48 ? Math.round(h) + " h" : (h / 24).toFixed(1) + " j"} d'éveil · ${life.embers || 0} braises` : "pas encore né : ouvrez-le pour qu'il arrive";
+  return el("div", { className: "card" }, cv, el("h3", { textContent: c.character.name || "Sans nom" }), el("p", { className: "meta", textContent: meta }),
+    el("p", { className: "meta", textContent: "Vit ici, dans l'application" }),
+    el("div", { className: "row" },
+      el("a", { className: "btn go", href: "simulator.html?c=" + c.id, textContent: "Ouvrir" }),
+      el("a", { className: "btn", href: "editor.html?c=" + c.id, textContent: "Modifier" }),
+      el("button", { className: "quiet", textContent: "Supprimer", onclick: () => { if (confirm(`Supprimer ${c.character.name || "ce compagnon"} et toute sa vie ? C'est définitif.`)) { Companions.remove(c.id); render(); } } })));
+}
+function createNew() {
+  const p = JSON.parse(JSON.stringify(Character.DEFAULT));
+  Object.assign(p, { name: "Nouveau" });
+  const e = pick(Character.SPECIES);
+  Object.assign(p.cat, { species: e[0], wings: false, horns: false }, e[3]);
+  location.href = "editor.html?c=" + Companions.create(p).id;
+}
+function render() {
+  document.getElementById("list").replaceChildren(...Companions.all().map(card),
+    el("div", { className: "card new" }, el("div", {}, el("p", { textContent: "Un nouveau compagnon, à votre image." }), el("button", { className: "go", textContent: "Créer un compagnon", onclick: createNew }))));
+}
+render();
+
+const BLE = { service: "494c554e-0001-4c61-626f-000000000001", wifi: "494c554e-0002-4c61-626f-000000000001", state: "494c554e-0003-4c61-626f-000000000001" };
+const state = t => { document.getElementById("ble-state").textContent = t; };
+if (!navigator.bluetooth) state("Ce navigateur ne sait pas utiliser le Bluetooth (c'est le cas sur iPhone). Utilisez Chrome sur ordinateur ou sur Android, ou bien la page de réglage de l'appareil.");
+document.getElementById("ble").onsubmit = async e => {
+  e.preventDefault();
+  if (!navigator.bluetooth) return;
+  const ssid = document.getElementById("ssid").value.trim(), field = document.getElementById("pass");
+  try {
+    state("Choisissez « Ilun » dans la liste qui s'ouvre…");
+    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE.service] }] });
+    state("Liaison en cours… Si on vous demande un code, c'est celui affiché sur l'appareil.");
+    const service = await (await device.gatt.connect()).getPrimaryService(BLE.service);
+    await (await service.getCharacteristic(BLE.wifi)).writeValue(new TextEncoder().encode(ssid + "\n" + field.value));
+    field.value = "";
+    state("C'est envoyé. Regardez l'écran de l'appareil : il rejoint le Wi-Fi.");
+    device.gatt.disconnect();
+  } catch (err) {
+    state(err.name === "NotFoundError" ? "Aucun appareil choisi. Vérifiez qu'il affiche bien l'écran de réglage du Wi-Fi." : "La liaison n'a pas abouti (" + err.message + "). Vous pouvez réessayer.");
+  }
+};
+</script>
+</body>
+</html>

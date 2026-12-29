@@ -1,0 +1,1332 @@
+#include <Arduino.h>
+#include <DNSServer.h>
+#include <ArduinoOTA.h>
+#include <Preferences.h>
+#include <WebServer.h>
+#include <WiFi.h>
+#include <WiFiUdp.h>
+#include <SPI.h>
+#include <TFT_eSPI.h>
+#include <XPT2046_Touchscreen.h>
+
+#include "family_z.h"
+#include "iansa_z.h"
+#include "logo.h"
+#include "akazias.h"
+#include "objects.h"
+#include "pet.h"
+#include "sprites_z.h"
+
+const int PIN_BACKLIGHT = 21, PIN_LED_R = 4, PIN_LED_G = 16, PIN_LED_B = 17;
+const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
+const int T_X0 = 200, T_X1 = 3700, T_Y0 = 240, T_Y1 = 3800;
+
+const int W = 320, H = 240, BAND = 40, FLOOR = 204, BAR = 208, CELL = 3;
+constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3); }
+const uint16_t INK = rgb(28, 26, 38), PAPER = rgb(239, 234, 255), EDGE = rgb(84, 76, 115), BTN = rgb(58, 52, 80),
+               VIOLET = rgb(122, 69, 214), LILAC = rgb(168, 132, 239), MUTED = rgb(167, 159, 198),
+               ORANGE = rgb(255, 122, 26), YELLOW = rgb(255, 224, 102), PINK = rgb(255, 143, 177),
+               BLUE = rgb(127, 200, 232), RED = rgb(255, 77, 77), AMBER = rgb(255, 179, 71);
+const Obj *const FOOD_OBJ[FOOD_COUNT + 1] = {&OBJ_FISH, &OBJ_CHILI, &OBJ_BROCCOLI, &OBJ_TEA};
+const uint16_t GREEN = rgb(123, 224, 138);
+const uint16_t WINGS[6][2] = {{0, 0}, {rgb(40, 190, 180), rgb(24, 130, 126)}, {rgb(224, 72, 96), rgb(160, 44, 70)},
+                              {rgb(240, 180, 50), rgb(180, 120, 30)}, {rgb(72, 140, 240), rgb(44, 92, 180)}, {rgb(240, 120, 200), rgb(180, 76, 150)}};
+uint16_t catPal[16];
+
+struct Anim { uint8_t sheet, row, frames; uint16_t ms; };
+const Anim ANIMS[A_COUNT] = {
+    {0, 0, 6, 5500}, {0, 1, 8, 1060}, {0, 2, 8, 1060}, {0, 3, 4, 700}, {0, 4, 5, 840}, {0, 5, 8, 1300},
+    {0, 6, 6, 2400}, {0, 7, 6, 820},  {0, 8, 6, 2000}, {1, 0, 4, 600}, {1, 1, 2, 2600}, {1, 2, 4, 800},
+    {1, 2, 4, 1400}, {1, 3, 2, 3000}, {1, 4, 2, 700},  {1, 5, 3, 450}, {1, 2, 4, 500}, {0, 0, 6, 5500}};
+const uint8_t ICONS[8][7] = {
+    {0x30, 0x7A, 0xFC, 0xFC, 0x7A, 0x30, 0x00}, {0x18, 0x30, 0x78, 0x18, 0x30, 0x60, 0x00},
+    {0x48, 0xFC, 0xFC, 0xFC, 0x78, 0x30, 0x00}, {0x10, 0x38, 0x38, 0x7C, 0x7C, 0x38, 0x00},
+    {0x38, 0x38, 0xFE, 0xFE, 0xFE, 0x38, 0x38}, {0x18, 0x14, 0x10, 0x10, 0x70, 0xF0, 0x60},
+    {0x02, 0x04, 0x08, 0x38, 0x78, 0xF0, 0xA0}, {0x10, 0x30, 0x74, 0x7C, 0xFC, 0x78, 0x30}};
+const char *const BUTTONS[5] = {"Manger", "Jouer", "Soins", "Bravo", "Dodo"};
+
+TFT_eSPI tft;
+TFT_eSprite band(&tft);
+SPIClass touchSpi(VSPI);
+XPT2046_Touchscreen touch(T_CS, T_IRQ);
+Preferences prefs;
+Pet pet;
+
+enum Menu : uint8_t { M_NONE, M_FOOD, M_GAMES, M_CARE, M_INFO, M_SHOP, M_WIFI, M_SET } menu = M_NONE;
+struct Fx { char kind; float x, y, t; } fx[8] = {};
+struct { bool down = false; int x = 0, y = 0; } finger;
+Act shown = A_COUNT;
+float animMs = 0;
+int yo = 0;
+uint32_t lastFrame = 0, lastSave = 0, lastClaude = 0;
+
+enum GameType : uint8_t { G_NONE, G_CATCH, G_CHASE, G_SIMON, G_BREATHE };
+enum Phase : uint8_t { P_SHOW, P_INPUT, P_OK, P_OVER };
+const char *const GAME_NAMES[5] = {"", "Attrape !", "Chasse", "Fais comme moi", "Respire"};
+const char *const GAME_HINTS[5] = {"", "Glisse le doigt : il te suit", "Touche les papillons : il tire", "", "Suis la barre, tranquillement"};
+const char *const MOVE_NAMES[4] = {"Gauche", "Droite", "Saut", "Feu"};
+const Act MOVE_ANIMS[4] = {A_RUNL, A_RUNR, A_HAPPY, A_FIRE};
+struct Game {
+  GameType type = G_NONE;
+  float t, dur, spawn, flash, cool, fireT, pt, gx, gy, k;
+  int score;
+  Act anim;
+  const char *label;
+  struct { float x, y, vy; bool bad, on; } items[10];
+  struct { float x, y0, y, vx, ph; bool on; } moths[3];
+  struct { float x, y, vx, vy; bool on; } shots[6];
+  uint8_t seq[40], len, i, pos;
+  int8_t cur;
+  Phase phase;
+} game;
+
+void addFx(char kind, float x, float y, float t) {
+  for (Fx &e : fx) if (e.t <= 0) { e = {kind, x, y, t}; return; }
+}
+
+void startGame(GameType type) {
+  game = Game();
+  game.type = type; game.score = 0; game.anim = A_COUNT; game.gx = 160; game.gy = 60; game.label = nullptr;
+  game.t = game.dur = 20; game.k = 0; game.spawn = 0.4f; game.flash = game.cool = game.fireT = 0;
+  for (auto &it : game.items) it.on = false;
+  for (auto &m : game.moths) m.on = false;
+  for (auto &b : game.shots) b.on = false;
+  if (type == G_SIMON) {
+    game.len = 2; game.seq[0] = random(4); game.seq[1] = random(4);
+    game.phase = P_SHOW; game.i = 0; game.cur = -1; game.pt = 0.8f; game.anim = A_IDLE; game.label = "Regarde bien…";
+  }
+  if (type == G_BREATHE) { game.t = game.dur = 50; game.anim = A_PURR; game.label = "Inspire…"; }
+  pet.bubble[0] = 0;
+}
+
+void recenter(float dt) { pet.x += (0 - pet.x) * min(1.0f, dt * 6); }
+
+void updateGame(float dt) {
+  Game &G = game;
+  if (G.type == G_CATCH) {
+    G.t -= dt; G.anim = A_COUNT;
+    if (finger.down) {
+      float d = constrain(finger.x - 160, -92, 92) - pet.x, step = 340 * dt;
+      if (fabsf(d) > 4) G.anim = d > 0 ? A_RUNR : A_RUNL;
+      pet.x += fabsf(d) < step ? d : (d > 0 ? step : -step);
+    }
+    if ((G.spawn -= dt) <= 0) {
+      G.spawn = max(0.35f, 0.9f - (20 - G.t) * 0.025f);
+      for (auto &it : G.items) if (!it.on) { it = {rnd(52, 268), 26, rnd(70, 110) + (20 - G.t) * 3, rnd() < 0.25f, true}; break; }
+    }
+    float cx = 160 + pet.x, best = -1;
+    for (auto &it : G.items) {
+      if (!it.on) continue;
+      it.y += it.vy * dt;
+      if (it.y > 92 && it.y < 128 && fabsf(it.x - cx) < 44) {
+        it.on = false;
+        if (it.bad) { G.score = max(0, G.score - 1); G.flash = 0.5f; }
+        else { G.score++; addFx('h', it.x, 90, 1); }
+      } else if (it.y >= FLOOR - 4) it.on = false;
+      else if (it.y > best) { best = it.y; G.gx = it.x; G.gy = it.y; }
+    }
+    if (G.flash > 0) { G.flash -= dt; G.anim = A_FAIL; }
+  } else if (G.type == G_CHASE) {
+    G.t -= dt; recenter(dt);
+    if ((G.spawn -= dt) <= 0) {
+      for (auto &m : G.moths) if (!m.on) {
+        bool left = rnd() < 0.5f;
+        G.spawn = rnd(0.6f, 1.3f);
+        m = {left ? -10.0f : 330.0f, rnd(44, 120), 80, (left ? 1 : -1) * rnd(40, 90), rnd(0, 6), true};
+        break;
+      }
+    }
+    for (auto &m : G.moths) if (m.on) {
+      m.x += m.vx * dt; m.ph += dt * 5; m.y = m.y0 + sinf(m.ph) * 8;
+      if (m.x < -20 || m.x > 340) m.on = false;
+    }
+    for (auto &b : G.shots) if (b.on) {
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.x < -10 || b.x > 330 || b.y < 10 || b.y > FLOOR) b.on = false;
+      for (auto &m : G.moths) if (b.on && m.on && hypotf(m.x - b.x, m.y - b.y) < 15) { m.on = b.on = false; G.score++; addFx('h', m.x, m.y + 20, 1); }
+    }
+    G.cool -= dt; G.fireT -= dt;
+    G.anim = G.fireT > 0 ? A_FIRE : A_COUNT;
+  } else if (G.type == G_SIMON) {
+    recenter(dt);
+    G.pt -= dt;
+    if (G.phase == P_SHOW) {
+      if (G.pt <= 0) {
+        if (G.i >= G.len) { G.phase = P_INPUT; G.pos = 0; G.cur = -1; G.label = "À toi !"; }
+        else { G.cur = G.seq[G.i++]; G.pt = 0.85f; }
+      }
+      G.anim = G.cur >= 0 && G.pt > 0.2f ? MOVE_ANIMS[G.cur] : A_IDLE;
+    } else if (G.phase == P_INPUT) { if (G.pt <= 0) G.anim = A_IDLE; }
+    else if (G.phase == P_OK) {
+      if (G.pt <= 0) {
+        if (G.len < sizeof(G.seq)) G.seq[G.len++] = random(4);
+        G.phase = P_SHOW; G.i = 0; G.cur = -1; G.pt = 0.5f; G.label = "Regarde bien…";
+      }
+    } else if (G.pt <= 0) G.t = 0;
+  } else if (G.type == G_BREATHE) {
+    G.t -= dt; recenter(dt);
+    float ph = fmodf(50 - G.t, 10);
+    G.k = ph < 4 ? ph / 4 : 1 - (ph - 4) / 6;
+    G.label = ph < 4 ? "Inspire…" : "Expire…";
+  }
+  if (G.t <= 0) {
+    int result = G.type == G_SIMON ? G.score * 2 : (G.score + 1) / 2;
+    bool calm = G.type == G_BREATHE;
+    G.type = G_NONE;
+    pet.x = constrain(pet.x, -56.0f, 56.0f);
+    if (calm) pet.breathed(); else pet.played(result);
+  }
+}
+
+int catCell = 3;
+int scaleY(int y) { return FLOOR - (FLOOR - y) * catCell / 3; }
+int mouthY() { Stage st = pet.stage(); return scaleY(136 + (st == S_BABY ? 16 : st == S_YOUNG ? 6 : 0)); }
+
+void tapGame(int x, int y) {
+  Game &G = game;
+  if (G.type == G_CHASE && G.cool <= 0 && y < BAR) {
+    float mx = 160 + pet.x, my = mouthY(), d = max(1.0f, hypotf(x - mx, y - my));
+    G.cool = 0.35f; G.fireT = 0.3f; G.gx = x; G.gy = y;
+    for (auto &b : G.shots) if (!b.on) { b = {mx, my, (x - mx) / d * 260, (y - my) / d * 260, true}; break; }
+  } else if (G.type == G_SIMON && G.phase == P_INPUT && y >= BAR) {
+    int k = constrain(x / 80, 0, 3);
+    G.anim = MOVE_ANIMS[k]; G.pt = 0.5f;
+    if (k != G.seq[G.pos]) { G.phase = P_OVER; G.anim = A_LOOK; G.pt = 1.3f; G.label = "Presque !"; }
+    else if (++G.pos >= G.len) { G.score++; G.phase = P_OK; G.pt = 0.9f; G.label = "Bravo !"; }
+  }
+}
+
+float couch = 0, wakeT = 0;
+uint8_t wake = 0;
+
+enum { MARINE, ONDINE };
+struct Actor { bool on; float x; uint8_t pose; bool flip; const char *text; float textT; } actors[2] = {};
+struct { Visit kind = V_NONE; float t = 0, prev = 0, spot = 160, broom = 0; bool pyjama = false, sweeping = false; uint8_t who = 0; } visit;
+int8_t cleanWho = -1;
+const float LEFT = 56, RIGHT = 264, OUT_L = -60, OUT_R = 380;
+
+struct { bool on; float x; Act act; const char *text; float textT; } ian = {};
+float bolt = 0, boltX = 160;
+const Anim &ianAnim(Act a, int &row) {
+  switch (a) {
+    case A_RUNR: row = 1; break;
+    case A_RUNL: row = 2; break;
+    case A_ATTENTION: row = 3; break;
+    case A_HAPPY: row = 4; break;
+    case A_LOOK: row = 5; break;
+    case A_SLEEP: row = 6; break;
+    case A_PURR: case A_GROOM: row = 7; break;
+    default: a = A_IDLE; row = 0;
+  }
+  return ANIMS[a];
+}
+void ianDo(Act a) { ian.act = a; }
+void ianSay(const char *text, float d = 3) { ian.text = text; ian.textT = d; }
+bool ianWalk(float x0, float x1, float t0, float t1) {
+  if (visit.t < t0) return false;
+  ian.on = true;
+  if (visit.t >= t1) { ian.x = x1; return false; }
+  ian.x = x0 + (x1 - x0) * (visit.t - t0) / (t1 - t0); ian.act = x1 < x0 ? A_RUNL : A_RUNR;
+  return true;
+}
+void strike(float x) { bolt = 0.22f; boltX = x; }
+
+bool at(float T) { return visit.prev < T && visit.t >= T; }
+void pose(int who, uint8_t p, bool flip = false) { actors[who].pose = p; actors[who].flip = flip; }
+void speak(int who, const char *text, float d = 3.2f) { actors[who].text = text; actors[who].textT = d; }
+bool walk(int who, float x0, float x1, float t0, float t1) {
+  Actor &a = actors[who];
+  if (visit.t < t0) return false;
+  a.on = true;
+  if (visit.t >= t1) { a.x = x1; return false; }
+  a.x = x0 + (x1 - x0) * (visit.t - t0) / (t1 - t0); a.flip = x1 < x0;
+  a.pose = (int)(visit.t * 6) % 2 ? P_WALK_A : P_WALK_B;
+  return true;
+}
+uint8_t stand() { return fmodf(visit.t, 3.7f) < 0.18f ? P_BLINK : P_STAND; }
+uint8_t laugh() { return (int)(visit.t * 5) % 2 ? O_LAUGH_A : O_LAUGH_B; }
+uint8_t dance() { static const uint8_t D[4] = {O_DANCE_A, O_DANCE_C, O_DANCE_B, O_DANCE_C}; return D[(int)(visit.t * 3) % 4]; }
+uint8_t sway() { return (int)(visit.t * 1.5f) % 2 ? M_SWAY_A : M_SWAY_B; }
+uint8_t reading() { return fmodf(visit.t, 4.5f) < 0.6f ? M_READ_B : M_READ_A; }
+void catDo(Act a) { pet.hold = true; pet.holdAct = a; if (!pet.busy() && pet.act != A_SLEEP) pet.phase(a, 1.5f); }
+
+void endVisit() {
+  visit.kind = V_NONE; visit.pyjama = false; visit.sweeping = false; pet.hold = false;
+  for (Actor &a : actors) a = Actor();
+  ian = {};
+}
+
+void updateVisit(float dt) {
+  if (!visit.kind) {
+    if (!pet.wantVisit) return;
+    if (pet.act == A_SLEEP || pet.busy() || couch > 0 || wake) { pet.wantVisit = V_NONE; return; }
+    visit.kind = pet.wantVisit; visit.t = visit.prev = 0; pet.wantVisit = V_NONE; menu = M_NONE;
+    if (visit.kind == V_CLEAN) {
+      const Mark *spot = nullptr;
+      for (const Mark &m : pet.marks) if (m.t > 0) spot = &m;
+      if (!spot) { visit.kind = V_NONE; return; }
+      visit.spot = 115 + spot->x; visit.who = cleanWho < 0 ? random(2) : cleanWho; cleanWho = -1;
+    }
+    catDo(A_LOOK);
+  }
+  visit.prev = visit.t; visit.t += dt;
+  const float t = visit.t;
+  float end = 10;
+  bool center = true;
+  float home = 0;
+  for (Actor &a : actors) if (a.textT > 0) a.textT -= dt;
+  if (ian.textT > 0) ian.textT -= dt;
+  if (bolt > 0) bolt -= dt;
+  switch (visit.kind) {
+    case V_HELLO:
+      end = 9;
+      if (walk(ONDINE, OUT_L, LEFT + 14, 0, 1.6f)) {}
+      else if (t < 4) pose(ONDINE, P_WAVE);
+      else if (t < 6.5f) pose(ONDINE, laugh());
+      else walk(ONDINE, LEFT + 14, OUT_L, 6.5f, 8.5f);
+      if (at(1.6f)) { speak(ONDINE, PICK("Coucou Ilun !", "Iluuun ! C'est moi !", "Bonjour mon chat !")); catDo(A_ATTENTION); }
+      if (at(4)) { speak(ONDINE, "Hi hi hi !", 2); catDo(A_HAPPY); }
+      break;
+    case V_MPET:
+      end = 12.5f;
+      if (walk(MARINE, OUT_R, RIGHT - 46, 0, 2.2f)) {}
+      else if (t < 8.5f) pose(MARINE, M_PET, true);
+      else if (t < 10) pose(MARINE, P_WAVE, true);
+      else walk(MARINE, RIGHT - 46, OUT_R, 10, 12.2f);
+      if (at(2.2f)) { speak(MARINE, PICK("Bonjour mon chat.", "Viens là, toi.", "Mon beau dragon.")); catDo(A_PURR); pet.s.bond = clampf(pet.s.bond + 0.5f); }
+      if (at(5.8f)) speak(MARINE, PICK("Tu es le plus beau.", "Doux comme un nuage.", "Tu veilles bien sur lui ?"));
+      if (at(8.5f)) catDo(A_ATTENTION);
+      break;
+    case V_PLAY: {
+      end = 13.5f; center = t < 1.5f || t > 9;
+      if (walk(ONDINE, OUT_L, LEFT, 0, 1.5f)) {}
+      else if (t < 9) {
+        float ph = (t - 1.5f) * 1.5f;
+        pet.x = 56 * sinf(ph);
+        Act run = cosf(ph) > 0 ? A_RUNR : A_RUNL;
+        if (pet.act != run && pet.act != A_SLEEP) pet.phase(run, 1); pet.holdAct = run;
+        actors[ONDINE].x = 160 + 118 * sinf(ph - 1.1f); actors[ONDINE].flip = cosf(ph - 1.1f) < 0;
+        actors[ONDINE].pose = (int)(t * 7) % 2 ? P_WALK_A : P_WALK_B;
+      } else if (t < 11.3f) pose(ONDINE, laugh());
+      else walk(ONDINE, actors[ONDINE].x, OUT_L, 11.3f, 13.2f);
+      if (at(1.5f)) speak(ONDINE, PICK("Attrape-moi !", "Je vais t'attraper !", "Cours, Ilun, cours !"));
+      if (at(9)) { catDo(A_HAPPY); speak(ONDINE, PICK("Encore ! Encore !", "T'es trop rapide !")); }
+      break;
+    }
+    case V_DANCE:
+      end = 14;
+      if (walk(ONDINE, OUT_L, LEFT + 10, 0, 1.5f)) {}
+      else if (t < 10) pose(ONDINE, dance(), (int)(t * 0.75f) % 2);
+      else if (t < 11.6f) pose(ONDINE, P_CHEER);
+      else walk(ONDINE, LEFT + 10, OUT_L, 11.6f, 13.6f);
+      if (at(1.5f)) { speak(ONDINE, PICK("Regarde, je danse !", "On danse, Ilun ?")); pet.show(EV_NOTES, 8.5f); }
+      if (at(3)) catDo(A_HAPPY);
+      if (at(10)) { speak(ONDINE, "Tadaaa !", 2); catDo(A_ATTENTION); }
+      break;
+    case V_READ:
+      end = 30;
+      if (walk(MARINE, OUT_L, LEFT + 6, 0, 2.2f)) {}
+      else if (t < 26) pose(MARINE, reading());
+      else walk(MARINE, LEFT + 6, OUT_L, 26.5f, 29);
+      if (at(2.2f)) { speak(MARINE, PICK("Un petit chapitre…", "Je lis un peu près de toi.")); catDo(A_LOOK); }
+      if (at(9)) catDo(A_PURR);
+      if (at(15)) speak(MARINE, PICK("Écoute ça, Ilun…", "Mmh, joli passage.", "Tu aimerais cette histoire."));
+      if (at(26)) { pose(MARINE, P_WAVE); catDo(A_ATTENTION); }
+      break;
+    case V_STORY: {
+      end = 33;
+      if (walk(MARINE, OUT_L, LEFT, 0, 2.2f)) {}
+      else if (t < 27) pose(MARINE, reading());
+      else walk(MARINE, LEFT, OUT_L, 28, 30.5f);
+      if (walk(ONDINE, OUT_R, RIGHT - 8, 0.6f, 2.6f)) {}
+      else if (t >= 2.6f && t < 21) pose(ONDINE, t > 15 && t < 17.5f ? laugh() : stand(), true);
+      else if (t >= 21 && t < 28) pose(ONDINE, t < 23.5f ? P_CHEER : stand(), true);
+      else walk(ONDINE, RIGHT - 8, OUT_R, 28, 30);
+      static const char *const TALES[3][4] = {
+          {"Il était une fois…", "…un petit dragon noir…", "…qui gardait un bureau.", "Et il fut très aimé. Fin."},
+          {"Il était une fois…", "…une chatte grise…", "…qui commandait au vent.", "Et la tempête ronronna. Fin."},
+          {"Il était une fois…", "…une petite fille…", "…qui dansait avec les chats.", "Et tout le monde rit. Fin."}};
+      static uint8_t tale = 0;
+      if (at(0.1f)) tale = random(3);
+      for (int k = 0; k < 4; k++) if (at(3 + k * 5.5f)) speak(MARINE, TALES[tale][k], 4.5f);
+      if (at(3)) catDo(A_LOOK);
+      if (at(12)) catDo(A_PURR);
+      if (at(23.5f)) { speak(ONDINE, PICK("Encore une !", "Encore, maman !")); catDo(A_HAPPY); }
+      break;
+    }
+    case V_JAZZ:
+      end = 30;
+      if (walk(MARINE, OUT_L, LEFT + 6, 0, 2.2f)) {}
+      else if (t < 24) pose(MARINE, sway());
+      else if (t < 26) pose(MARINE, P_WAVE);
+      else walk(MARINE, LEFT + 6, OUT_L, 26, 28.5f);
+      if (walk(ONDINE, OUT_R, RIGHT - 6, 11, 12.6f)) {}
+      else if (t >= 12.6f && t < 24) pose(ONDINE, dance(), true);
+      else if (t >= 24 && t < 26) pose(ONDINE, P_WAVE, true);
+      else walk(ONDINE, RIGHT - 6, OUT_R, 26, 28);
+      if (at(2.2f)) { speak(MARINE, PICK("Un peu de jazz ?", "Écoute ce saxophone…")); pet.show(EV_NOTES, 21.5f); }
+      if (at(4.5f)) catDo(A_PURR);
+      if (at(13)) { speak(ONDINE, "Moi aussi je danse !"); catDo(A_HAPPY); }
+      if (at(18)) catDo(A_PURR);
+      break;
+    case V_CUDDLE:
+      end = 16;
+      if (walk(MARINE, OUT_L, LEFT + 46, 0, 2.2f)) {} else if (t < 11.5f) pose(MARINE, M_PET); else walk(MARINE, LEFT + 46, OUT_L, 12, 14.5f);
+      if (walk(ONDINE, OUT_R, RIGHT - 48, 0.4f, 2.2f)) {} else if (t >= 2.2f && t < 11.5f) pose(ONDINE, O_PET, true); else walk(ONDINE, RIGHT - 48, OUT_R, 12, 14);
+      if (at(2.3f)) { catDo(A_PURR); speak(ONDINE, "Câlin !", 2.4f); pet.show(EV_HEARTS, 8); pet.s.bond = clampf(pet.s.bond + 1); pet.s.moo = clampf(pet.s.moo + 8); }
+      if (at(5.5f)) speak(MARINE, PICK("Notre Ilun.", "Il ronronne fort !"));
+      break;
+    case V_DOLL:
+      end = 14.5f;
+      if (walk(ONDINE, OUT_L, LEFT + 30, 0, 1.8f)) {}
+      else if (t < 9) pose(ONDINE, O_DOLL);
+      else if (t < 11.5f) pose(ONDINE, laugh());
+      else walk(ONDINE, LEFT + 30, OUT_L, 11.5f, 13.8f);
+      if (at(1.8f)) { speak(ONDINE, "Ilun, voici mon bébé."); catDo(A_LOOK); }
+      if (at(5.2f)) { speak(ONDINE, "Fais-lui un bisou !"); catDo(A_ATTENTION); }
+      if (at(9)) catDo(A_HAPPY);
+      break;
+    case V_COURAGE:
+      end = 12;
+      if (walk(ONDINE, OUT_R, RIGHT - 20, 0, 1.7f)) {}
+      else if (t < 5) pose(ONDINE, P_WAVE, true);
+      else if (t < 8.5f) pose(ONDINE, P_CHEER, true);
+      else walk(ONDINE, RIGHT - 20, OUT_R, 9, 11);
+      if (at(1.7f)) { speak(ONDINE, PICK("Bon courage papa !", "Coucou papa !", "Tu rentres bientôt ?")); catDo(A_ATTENTION); }
+      if (at(5)) { speak(ONDINE, PICK("Je t'aime grand comme ça !", "Bisous bisous !")); catDo(A_HAPPY); pet.show(EV_HEARTS, 4); }
+      break;
+    case V_LEAVES:
+      end = 23;
+      if (walk(ONDINE, OUT_L, LEFT + 20, 0, 1.8f)) {}
+      else if (t < 16) pose(ONDINE, (int)(t * 1.2f) % 3 ? (uint8_t)O_LEAVES : (uint8_t)P_CHEER);
+      else if (t < 19) pose(ONDINE, laugh());
+      else walk(ONDINE, LEFT + 20, OUT_L, 19.5f, 22);
+      if (walk(MARINE, OUT_R, RIGHT - 6, 11, 13.2f)) {}
+      else if (t >= 13.2f && t < 19) pose(MARINE, t < 16 ? P_CHEER : stand(), true);
+      else walk(MARINE, RIGHT - 6, OUT_R, 19.5f, 22);
+      if (at(1.8f)) { speak(ONDINE, "Des feuilles !!"); pet.show(EV_LEAVES, 17); }
+      if (at(4)) catDo(A_HAPPY);
+      if (at(8.5f)) speak(ONDINE, "J'en ai plein la tête !");
+      if (at(13.5f)) speak(MARINE, PICK("Quelle belle pagaille !", "C'est l'automne chez Ilun !"));
+      if (at(16)) catDo(A_PURR);
+      break;
+    case V_BALLET:
+      end = 27; visit.pyjama = true;
+      if (walk(ONDINE, OUT_L, LEFT + 16, 0, 1.8f)) {}
+      else if (t < 5) pose(ONDINE, P_WAVE);
+      else if (t < 19) pose(ONDINE, dance(), (int)(t * 0.75f) % 2);
+      else if (t < 23) pose(ONDINE, P_CHEER);
+      else walk(ONDINE, LEFT + 16, OUT_L, 23, 25.5f);
+      if (walk(MARINE, OUT_R, RIGHT - 4, 2.5f, 4.6f)) {}
+      else if (t >= 4.6f && t < 23) pose(MARINE, t > 19 ? P_CHEER : stand(), true);
+      else walk(MARINE, RIGHT - 4, OUT_R, 23, 25.5f);
+      if (at(1.9f)) { speak(ONDINE, "Mesdames et messieurs…"); catDo(A_LOOK); }
+      if (at(5)) { speak(ONDINE, "Le grand spectacle !"); pet.show(EV_NOTES, 14); }
+      if (at(9)) catDo(A_HAPPY);
+      if (at(14)) catDo(A_PURR);
+      if (at(19)) { pet.show(EV_CONFETTI, 6); speak(MARINE, "Bravo ma puce !"); catDo(A_HAPPY); }
+      break;
+    case V_FAMILY:
+      end = 20;
+      if (walk(MARINE, OUT_L, LEFT + 8, 0, 2.2f)) {} else if (t < 10) pose(MARINE, P_WAVE); else if (t < 15) pose(MARINE, P_CHEER); else walk(MARINE, LEFT + 8, OUT_L, 15.5f, 18);
+      if (walk(ONDINE, OUT_R, RIGHT - 10, 0.3f, 2.2f)) {} else if (t >= 2.2f && t < 10) pose(ONDINE, P_WAVE, true); else if (t >= 10 && t < 15) pose(ONDINE, P_CHEER, true); else walk(ONDINE, RIGHT - 10, OUT_R, 15.5f, 17.8f);
+      if (at(2.4f)) { speak(MARINE, "On pense à toi.", 4); catDo(A_PURR); pet.show(EV_HEARTS, 12); pet.s.moo = clampf(pet.s.moo + 12); }
+      if (at(6)) speak(ONDINE, "Bisous papa !", 3.5f);
+      home = -40;
+      if (ianWalk(OUT_R, 226, 1, 2.6f)) {} else if (t >= 15.5f) ianWalk(226, OUT_R, 15.5f, 17.6f);
+      if (at(2.6f)) ianDo(A_PURR);
+      if (at(10)) { pet.show(EV_CONFETTI, 5); catDo(A_HAPPY); ianDo(A_HAPPY); }
+      break;
+    case V_CLEAN: {
+      end = 12;
+      int w = visit.who;
+      bool fromL = visit.spot < 190;
+      float out = fromL ? OUT_L : OUT_R, stop = visit.spot + (fromL ? -40 : 40);
+      if (walk(w, out, stop, 0, 2)) {}
+      else if (t < 7.5f) { pose(w, w ? (uint8_t)O_PET : (uint8_t)M_PET, !fromL); actors[w].x = stop + sinf(t * 9) * 4; visit.sweeping = w == MARINE; visit.broom = visit.spot + sinf(t * 9) * 9; }
+      else if (t < 9.5f) pose(w, P_WAVE, !fromL);
+      else walk(w, stop, out, 9.5f, 11.7f);
+      if (at(2)) { speak(w, w ? PICK("Oh oh ! Je nettoie !", "Ilun a fait des bêtises !") : PICK("Ilun… encore tes flammes !", "Allez, un coup de balai.")); catDo(A_LOOK); }
+      if (at(7.5f)) {
+        for (Mark &m : pet.marks) m.t = 0;
+        visit.sweeping = false;
+        speak(w, w ? PICK("Coquin d'Ilun !", "Tout propre !") : PICK("Voilà, tout propre.", "Petit dragon, va."));
+        catDo(A_ATTENTION);
+      }
+      break;
+    }
+    case V_IPASS:
+      end = 12; home = -56;
+      if (ianWalk(OUT_R, 236, 0, 2)) {} else if (t >= 9) ianWalk(236, OUT_R, 9, 11.5f);
+      if (at(2)) { ianDo(A_ATTENTION); ianSay(PICK("Mrrp.", "Salut, grand frère.", "C'est moi !")); catDo(A_ATTENTION); }
+      if (at(4.5f)) { ianDo(A_PURR); catDo(A_PURR); }
+      if (at(7.5f)) { ianDo(A_HAPPY); catDo(A_HAPPY); }
+      break;
+    case V_INAP:
+      end = 52; home = 56;
+      if (ianWalk(OUT_L, 84, 0, 2.2f)) {} else if (t >= 47) ianWalk(84, OUT_L, 48, 50.5f);
+      if (at(2.2f)) { ianDo(A_GROOM); ianSay(PICK("Pousse-toi un peu.", "Je m'installe.")); catDo(A_LOOK); }
+      if (at(6)) { ianDo(A_SLEEP); catDo(A_PURR); }
+      if (at(44)) { ianDo(A_ATTENTION); ianSay("Mmh… bien dormi.", 2.5f); catDo(A_HAPPY); }
+      if (t > 6 && t < 44 && random(100) < 3) addFx('z', ian.x + 30, 150, 2.5f);
+      break;
+    case V_ICHASE: {
+      end = 14; center = t < 1.8f || t > 9.5f; home = t < 1.8f ? 40 : -56;
+      if (ianWalk(OUT_L, 60, 0, 1.8f)) {}
+      else if (t < 9.5f) {
+        float ph = (t - 1.8f) * 1.7f;
+        pet.x = 70 * sinf(ph);
+        Act run = cosf(ph) > 0 ? A_RUNR : A_RUNL;
+        if (pet.act != run && pet.act != A_SLEEP) pet.phase(run, 1); pet.holdAct = run;
+        ian.x = 160 + 130 * sinf(ph - 1.3f); ian.act = cosf(ph - 1.3f) > 0 ? A_RUNR : A_RUNL;
+      } else if (t >= 12) ianWalk(ian.x, OUT_R, 12, 13.8f);
+      if (at(1.8f)) ianSay(PICK("Chat !", "Tu ne m'auras pas !", "Plus vite que le vent !"), 2.4f);
+      if (at(9.5f)) { ianDo(A_HAPPY); catDo(A_HAPPY); ianSay(PICK("Gagné !", "Encore ?"), 2.2f); }
+      break;
+    }
+    case V_IGROOM:
+      end = 20; home = -56;
+      if (ianWalk(OUT_R, 236, 0, 2)) {} else if (t >= 16) ianWalk(236, OUT_R, 16.5f, 19);
+      if (at(2)) { ianDo(A_GROOM); catDo(A_GROOM); ianSay(PICK("Un brin de toilette.", "Tu as une mèche, là.")); }
+      if (at(11)) { ianDo(A_PURR); catDo(A_PURR); pet.s.cle = clampf(pet.s.cle + 6); }
+      break;
+    case V_ISTORM:
+      end = 17; home = 56;
+      if (ianWalk(OUT_L, 84, 1.5f, 3.2f)) {} else if (t >= 13.5f) ianWalk(84, OUT_L, 13.5f, 16);
+      if (at(0.1f)) { pet.show(EV_GUST, 9); catDo(A_LOOK); }
+      if (at(3.2f)) {
+        ianDo(A_HAPPY); catDo(A_ATTENTION);
+        ianSay(pet.iNew ? "Le vent m'a refaite toute neuve !" : PICK("Fffou ! J'apporte le vent !", "Tiens-toi bien, ça souffle !"));
+        pet.iNew = false;
+      }
+      if (at(6.5f)) { strike(250); ianDo(A_ATTENTION); }
+      if (at(7.2f)) { catDo(A_HAPPY); ianSay(PICK("Juste un petit éclair.", "Oups. C'est moi."), 2.6f); }
+      if (at(10)) { ianDo(A_PURR); catDo(A_PURR); }
+      break;
+    case V_OCATS: {
+      end = 16; center = t < 2 || t > 10;
+      if (walk(ONDINE, OUT_L, LEFT, 0, 1.6f)) {}
+      else if (t < 10) {
+        float ph = (t - 2) * 1.5f;
+        if (t > 2) {
+          pet.x = 50 * sinf(ph);
+          Act run = cosf(ph) > 0 ? A_RUNR : A_RUNL;
+          if (pet.act != run && pet.act != A_SLEEP) pet.phase(run, 1); pet.holdAct = run;
+          ian.x = 160 + 110 * sinf(ph + 1.2f); ian.act = cosf(ph + 1.2f) > 0 ? A_RUNR : A_RUNL;
+        }
+        actors[ONDINE].x = 160 + 118 * sinf(ph - 1.2f); actors[ONDINE].flip = cosf(ph - 1.2f) < 0;
+        actors[ONDINE].pose = (int)(t * 7) % 2 ? P_WALK_A : P_WALK_B;
+      } else if (t < 13) pose(ONDINE, laugh());
+      else walk(ONDINE, actors[ONDINE].x, OUT_L, 13, 15.5f);
+      if (ianWalk(OUT_R, 250, 0.3f, 2)) {} else if (t >= 13) ianWalk(ian.x, OUT_R, 13, 15);
+      if (at(1.6f)) speak(ONDINE, PICK("Les chats ! Attendez-moi !", "Ilun ! Iansa ! On joue ?"));
+      if (at(10)) { catDo(A_HAPPY); ianDo(A_HAPPY); speak(ONDINE, PICK("Je vous aime, les chats !", "Vous courez trop vite !")); }
+      break;
+    }
+    case V_MIANSA:
+      end = 17; home = -60;
+      if (ianWalk(OUT_R, 226, 0, 1.8f)) {} else if (t >= 13.5f) ianWalk(226, OUT_R, 14, 16.2f);
+      if (walk(MARINE, OUT_R, 276, 1, 3.2f)) {} else if (t >= 3.2f && t < 13) pose(MARINE, t < 9 ? (uint8_t)M_PET : stand(), true); else walk(MARINE, 276, OUT_R, 13.2f, 15.5f);
+      if (at(3.3f)) { ianDo(A_PURR); speak(MARINE, PICK("Ma petite tempête.", "Bonjour, Iansa.")); catDo(A_LOOK); }
+      if (at(7)) { catDo(A_ATTENTION); pet.say(PICK("Et moi ?", "Moi aussi !"), 2.4f); }
+      if (at(9)) { speak(MARINE, PICK("Mais oui, toi aussi !", "Pas de jaloux.")); catDo(A_PURR); pet.show(EV_HEARTS, 4); }
+      break;
+    case V_ITEMPEST:
+      end = 34; home = 56;
+      if (ianWalk(OUT_L, 84, 1, 3)) {} else if (t >= 30) ianWalk(84, OUT_L, 30.5f, 33);
+      if (at(0.1f)) { pet.show(EV_GUST, 5); catDo(A_LOOK); }
+      if (at(3)) { ianDo(A_ATTENTION); ianSay("Regarde ce que je sais faire !"); }
+      if (at(5)) { pet.show(EV_RAIN, 13); ianDo(A_HAPPY); }
+      for (float T : {6.0f, 8.4f, 9.1f, 12.0f, 14.5f, 15.0f}) if (at(T)) strike(40 + random(240));
+      if (at(8.5f)) { catDo(A_HAPPY); pet.say("Waouh !", 2.4f); }
+      if (at(13)) ianSay("Et maintenant, le final…");
+      if (at(18)) { pet.show(EV_RAINBOW, 12); ianDo(A_PURR); catDo(A_PURR); pet.s.moo = clampf(pet.s.moo + 15); }
+      if (at(21)) pet.say("C'est magnifique, Iansa !", 3);
+      if (at(26)) { ianDo(A_HAPPY); catDo(A_HAPPY); }
+      break;
+    default: end = 0;
+  }
+  if (center && pet.act != A_RUNL && pet.act != A_RUNR) pet.x += (home - pet.x) * min(1.0f, dt * 3);
+  if (t >= end) endVisit();
+}
+
+const float COUCH_X = 96, COUCH_UP = 32;
+bool couchUp = false;
+int couchDir = 0;
+int lift = 0;
+float slideX();
+float catAt() { return pet.x + couch * (COUCH_X - pet.x) + slideX(); }
+float couchLift() { float u = (couch - 0.6f) / 0.4f; return u <= 0 ? 0 : COUCH_UP * u + 16 * sinf(PI * u); }
+void updateCouch(float dt) {
+  bool on = pet.act == A_SLEEP && pet.s.lightsOff && !visit.kind && game.type == G_NONE;
+  if (on) { couchUp = true; wake = 0; }
+  else if (couchUp) { couchUp = false; if (couch > 0.8f && !pet.busy()) { wake = 1; wakeT = 1.7f; } }
+  if (wake == 1) { pet.say("*bâille*", 0.3f); if ((wakeT -= dt) <= 0) wake = 2; }
+  else if (wake == 2) { if (couch == 0) { wake = 3; wakeT = 1.7f; } }
+  else if (wake == 3) { pet.say("*s'étire*", 0.3f); if ((wakeT -= dt) <= 0) wake = 0; }
+  float target = on || wake == 1 ? 1 : 0;
+  if (target != couch) couchDir = target > couch ? 1 : -1;
+  if (target > couch) couch = min(1.0f, couch + dt / 1.3f);
+  else if (target < couch) couch = max(0.0f, couch - dt / 1.1f);
+}
+
+uint8_t setLum = 5;
+bool setClock = true;
+const uint8_t LUM[6] = {0, 28, 64, 110, 176, 255};
+void loadSettings() { setLum = constrain(prefs.getUChar("lum", 5), 1, 5); setClock = prefs.getBool("clock", true); }
+void setBright(int v) { setLum = constrain(v, 1, 5); prefs.putUChar("lum", setLum); }
+
+enum WifiState : uint8_t { WF_OFF, WF_JOIN, WF_ON, WF_SETUP } wifiState = WF_OFF;
+const uint16_t LINK_PORT = 4210;
+WiFiUDP linkUdp;
+DNSServer wifiDns;
+WebServer wifiWeb(80);
+char wifiSsid[33] = "", wifiKey[9] = "";
+uint32_t wifiT = 0;
+bool wifiUp = false, wifiSaved = false;
+void handleLine(const char *line, Print &out);
+
+void save();
+void otaStart() {
+  static bool started = false;
+  if (started) return;
+  started = true;
+  ArduinoOTA.setHostname("ilun");
+  ArduinoOTA.setPassword(OTA_PASS);
+  ArduinoOTA.onStart([]() {
+    save();
+    tft.fillRect(40, 90, 240, 60, TFT_BLACK); tft.drawRect(40, 90, 240, 60, TFT_WHITE);
+    tft.setTextColor(TFT_WHITE); tft.drawCentreString("Mise a jour...", 160, 106, 1); tft.drawCentreString("Ne debranchez pas Ilun.", 160, 124, 1);
+  });
+  ArduinoOTA.onProgress([](unsigned done, unsigned all) { tft.fillRect(60, 140, 200 * done / all, 4, TFT_WHITE); });
+  ArduinoOTA.begin();
+}
+
+void wifiJoin() {
+  String ssid = prefs.getString("ssid", ""), pass = prefs.getString("pass", "");
+  strlcpy(wifiSsid, ssid.c_str(), sizeof(wifiSsid));
+  if (!ssid.length()) { WiFi.mode(WIFI_OFF); wifiState = WF_OFF; return; }
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname("ilun");
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(ssid.c_str(), pass.c_str());
+  wifiState = WF_JOIN; wifiUp = false;
+}
+String htmlSafe(const String &v) { String o = v; o.replace("&", "&amp;"); o.replace("<", "&lt;"); o.replace("\"", "&quot;"); return o; }
+void wifiPage() {
+  String h = F("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Ilun</title>"
+               "<style>body{font:17px system-ui;background:#1c1a26;color:#efeaff;max-width:22em;margin:2em auto;padding:0 1em}"
+               "input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:.6em;margin:.3em 0 1em;border-radius:8px;border:1px solid #544c73;background:#262233;color:#efeaff}"
+               "button{background:#7a4fe0;border:0;font-weight:600}h1{color:#ffe066}</style>"
+               "<h1>Ilun</h1><p>Choisissez le Wi-Fi de la maison. Il reste dans la carte, rien ne part ailleurs.</p>"
+               "<form method=post action=/save><label>Réseau<select name=s>");
+  int n = WiFi.scanComplete();
+  for (int i = 0; i < n; i++) { String v = htmlSafe(WiFi.SSID(i)); if (v.length()) h += "<option value=\"" + v + "\">" + v + "</option>"; }
+  h += F("</select></label><label>Ou son nom<input name=o maxlength=32 autocapitalize=off></label>"
+         "<label>Mot de passe<input name=p type=password maxlength=63></label><button>Enregistrer</button></form>");
+  wifiWeb.send(200, "text/html", h);
+}
+void wifiSetup() {
+  snprintf(wifiKey, sizeof(wifiKey), "ilun%04u", (unsigned)(esp_random() % 10000));
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP("Ilun", wifiKey);
+  WiFi.scanNetworks(true);
+  wifiDns.start(53, "*", WiFi.softAPIP());
+  wifiWeb.on("/save", HTTP_POST, []() {
+    String ssid = wifiWeb.arg("o"); ssid.trim();
+    if (!ssid.length()) ssid = wifiWeb.arg("s");
+    if (!ssid.length() || ssid.length() > 32) { wifiWeb.send(400, "text/plain", "Nom de reseau manquant."); return; }
+    prefs.putString("ssid", ssid); prefs.putString("pass", wifiWeb.arg("p"));
+    wifiWeb.send(200, "text/html", F("<meta charset=utf-8><body style='font:17px system-ui;background:#1c1a26;color:#efeaff;padding:2em'>C'est noté. Regardez l'écran d'Ilun."));
+    wifiSaved = true; wifiT = millis();
+  });
+  wifiWeb.onNotFound(wifiPage);
+  wifiWeb.begin();
+  wifiState = WF_SETUP; wifiT = millis(); wifiSaved = false; wifiUp = false;
+}
+void wifiStopSetup() { wifiWeb.stop(); wifiDns.stop(); WiFi.softAPdisconnect(true); WiFi.scanDelete(); wifiJoin(); }
+void updateWifi() {
+  if (wifiState == WF_SETUP) {
+    wifiDns.processNextRequest(); wifiWeb.handleClient();
+    if (wifiSaved ? millis() - wifiT > 1500 : millis() - wifiT > 300000) wifiStopSetup();
+    return;
+  }
+  if (wifiState == WF_OFF) return;
+  bool on = WiFi.status() == WL_CONNECTED;
+  if (on && !wifiUp) { configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org"); otaStart(); linkUdp.stop(); linkUdp.begin(LINK_PORT); }
+  wifiUp = on; wifiState = on ? WF_ON : WF_JOIN;
+  if (!on) return;
+  ArduinoOTA.handle();
+  for (int len; (len = linkUdp.parsePacket()) > 0;) {
+    char line[24];
+    int n = linkUdp.read(line, sizeof(line) - 1);
+    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) n--;
+    line[max(n, 0)] = 0;
+    linkUdp.beginPacket(linkUdp.remoteIP(), linkUdp.remotePort());
+    handleLine(line, linkUdp);
+    linkUdp.endPacket();
+  }
+}
+
+float hourNow() {
+  time_t sec = time(nullptr);
+  if (wifiState == WF_OFF || sec < 1500000000) return -1;
+  struct tm t;
+  localtime_r(&sec, &t);
+  return t.tm_hour + t.tm_min / 60.0f;
+}
+float nightAmt(float h) { return h < 0 ? 0 : h < 6.5f || h >= 19 ? 1 : h < 8 ? (8 - h) / 1.5f : h < 17 ? 0 : (h - 17) / 2; }
+uint16_t skyAt(float h, uint8_t r, uint8_t g, uint8_t b) {
+  if (h < 0) return rgb(r, g, b);
+  static const float KEY[8] = {0, 6.5f, 7.5f, 8.5f, 16.5f, 17.75f, 19, 24};
+  static const uint8_t KIND[8] = {0, 0, 1, 2, 2, 1, 0, 0};
+  const uint8_t col[3][3] = {{20, 26, 58}, {240, 150, 110}, {r, g, b}};
+  int i = 0; while (i < 6 && h >= KEY[i + 1]) i++;
+  float u = constrain((h - KEY[i]) / (KEY[i + 1] - KEY[i]), 0.0f, 1.0f);
+  const uint8_t *a = col[KIND[i]], *c = col[KIND[i + 1]];
+  return rgb(a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u);
+}
+
+const uint8_t ROOM_TOTAL = 7, ROOMS_READY = 7;
+const char *const ROOM_NAMES[ROOM_TOTAL] = {"Salon", "Cuisine", "Chambre d'Ondine", "Jardin", "Chambre de maman", "Cave", "Toit"};
+const uint16_t ROOM_PRICE[ROOM_TOTAL] = {0, 500, 1200, 2500, 4000, 7000, 12000};
+float slide = 0, roomT = 400, gainT = 0;
+int8_t slideDir = 0, slideTo = -1;
+uint16_t gainN = 0;
+bool owns(uint8_t r) { return pet.s.rooms & (1 << r); }
+bool canRoam() {
+  return !visit.kind && !pet.wantVisit && menu == M_NONE && game.type == G_NONE && !pet.busy() && pet.act != A_SLEEP && couch == 0 && !wake && !slideDir;
+}
+uint8_t roomCount() { uint8_t n = 0; for (uint8_t r = 0; r < ROOMS_READY; r++) n += owns(r); return n; }
+void goRoom(uint8_t r, int8_t dir = 0) {
+  if (r == pet.s.room || r >= ROOMS_READY || !owns(r) || slideDir) return;
+  slideTo = r; slideDir = dir ? dir : (r > pet.s.room ? 1 : -1);
+}
+void roomArrow(int8_t dir) {
+  for (uint8_t k = 1; k < ROOMS_READY; k++) { uint8_t r = (pet.s.room + ROOMS_READY + dir * k) % ROOMS_READY; if (owns(r)) return goRoom(r, dir); }
+}
+void updateRooms(float dt) {
+  Saved &s = pet.s;
+  if (pet.gained) { gainN = pet.gained; pet.gained = 0; gainT = 1.6f; }
+  if (gainT > 0) gainT -= dt;
+  if (s.room >= ROOMS_READY) s.room = 0;
+  if (s.room && !slideDir && (s.lightsOff || pet.act == A_SLEEP || couch > 0)) { s.room = 0; pet.dirty = true; }
+  if (slideDir) {
+    slide += slideDir * dt * 340;
+    if (slideTo >= 0 && fabsf(slide) > 230) { s.room = slideTo; slideTo = -1; slide = -slideDir * 230; pet.dirty = true; }
+    else if (slideTo < 0 && slide * slideDir >= 0) { slide = 0; slideDir = 0; }
+    return;
+  }
+  if (canRoam() && (roomT -= dt) <= 0) {
+    roomT = 240 + random(360);
+    if (roomCount() > 1) { if (s.sat < 35 && owns(1) && s.room != 1) goRoom(1); else roomArrow(random(2) ? 1 : -1); }
+  }
+}
+void shopTap(int x, int y) {
+  Saved &s = pet.s;
+  int i = (y - 48) / 22 + 1;
+  menu = M_NONE;
+  if (x < 36 || x > 284 || y < 48 || i < 1 || i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
+  s.embers -= ROOM_PRICE[i]; s.rooms |= 1 << i; pet.dirty = true;
+  pet.go(A_HAPPY, 2.4f, "Une nouvelle pièce !"); goRoom(i);
+}
+float slideX() { return slide; }
+
+#ifdef ILUN_LAB
+#include "lab.h"
+#endif
+
+bool canClean() {
+  bool marks = false;
+  for (const Mark &m : pet.marks) if (m.t > 0) marks = true;
+  return marks && !visit.kind && !pet.wantVisit && menu == M_NONE && game.type == G_NONE && !pet.busy() && pet.act != A_SLEEP && couch == 0 && !wake;
+}
+
+bool canScold() { return pet.lastDeed == D_BAD && pet.deedT < 12 && menu == M_NONE && game.type == G_NONE && !pet.busy() && !visit.kind; }
+
+void rect(int x, int y, int w, int h, uint16_t c) { band.fillRect(x, y - yo, w, h, c); }
+void box(int x, int y, int w, int h, uint16_t fill, uint16_t edge) { rect(x, y, w, h, edge); rect(x + 1, y + 1, w - 2, h - 2, fill); }
+void icon(const uint8_t rows[7], int x, int y, uint16_t color, int k = 1) {
+  for (int j = 0; j < 7; j++) for (int i = 0; i < 7; i++) if (rows[j] & (0x80 >> i)) rect(x + i * k, y + j * k, k, k, color);
+}
+void sprite(const Obj &o, int cx, int cy, int k = 2) {
+  int x0 = cx - o.w * k / 2, y0 = cy - o.h * k / 2;
+  for (int j = 0; j < o.h; j++) {
+    int py = y0 + j * k - yo;
+    if (py >= BAND || py + k <= 0) continue;
+    for (int i = 0; i < o.w; i++) { char c = o.px[j * o.w + i]; if (c != '.') band.fillRect(x0 + i * k, py, k, k, objColor(c)); }
+  }
+}
+
+int glyphs(const char *s, uint8_t *out, int cap) {
+  int n = 0;
+  for (const uint8_t *p = (const uint8_t *)s; *p && n < cap; p++) {
+    if (*p < 0x80) { out[n++] = *p; continue; }
+    if (*p == 0xC3 && p[1]) {
+      static const uint8_t from[] = {0xA9, 0xA8, 0xAA, 0xAB, 0xA0, 0xA2, 0xA7, 0xAE, 0xAF, 0xB4, 0xB9, 0xBB, 0x89, 0x80, 0x82, 0x87, 0x88, 0x8A, 0x8B, 0x8E, 0x8F, 0x94, 0x99, 0x9B};
+      static const uint8_t to[] = {0x82, 0x8A, 0x88, 0x89, 0x85, 0x83, 0x87, 0x8C, 0x8B, 0x93, 0x97, 0x96, 0x90, 'A', 'A', 0x80, 'E', 'E', 'E', 'I', 'I', 'O', 'U', 'U'};
+      uint8_t c = '?';
+      for (unsigned k = 0; k < sizeof(from); k++) if (from[k] == p[1]) c = to[k];
+      out[n++] = c; p++; continue;
+    }
+    if (*p == 0xC2 && p[1]) { out[n++] = p[1] == 0xAB ? 0xAE : p[1] == 0xBB ? 0xAF : p[1] == 0xA0 ? ' ' : '?'; p++; continue; }
+    if (*p == 0xC5 && p[1] == 0x93) { out[n++] = 'o'; if (n < cap) out[n++] = 'e'; p++; continue; }
+    if (*p == 0xE2 && p[1] && p[2]) {
+      if (p[1] == 0x80 && p[2] == 0xA6) { for (int k = 0; k < 3 && n < cap; k++) out[n++] = '.'; }
+      else if (p[1] == 0x99 && p[2] == 0xA5) out[n++] = 0x03;
+      else if (p[1] == 0x80 && p[2] == 0x99) out[n++] = '\'';
+      else if (p[1] == 0x80 && (p[2] == 0x93 || p[2] == 0x94)) out[n++] = '-';
+      else if (p[1] == 0x80 && p[2] == 0xAF) out[n++] = ' ';
+      else out[n++] = '?';
+      p += 2; continue;
+    }
+    out[n++] = '?';
+  }
+  return n;
+}
+int textWidth(const char *s, int size = 1) { uint8_t g[64]; return glyphs(s, g, 64) * 6 * size; }
+void text(const char *s, int x, int y, uint16_t color, int align = 0, int size = 1) {
+  uint8_t g[64];
+  int n = glyphs(s, g, 64);
+  if (align) x -= n * 3 * size;
+  if (y - yo >= BAND || y - yo + 8 * size <= 0) return;
+  for (int k = 0; k < n; k++) {
+    if (g[k] == 0x03) icon(ICONS[2], x + k * 6 * size, y, color);
+    else band.drawChar(x + k * 6 * size, y - yo, g[k], color, color, size);
+  }
+}
+#define Z(NAME, i) (NAME##_Z + pgm_read_dword(&NAME##_AT[i]))
+void drawPose(const uint8_t *z, const uint16_t *pal, int cx, int cell, bool flip = false, int w = SPR_W, int h = SPR_H, int foot = 67) {
+  int x = cx - w * cell / 2, y = FLOOR - 5 - foot * cell - lift;
+  for (int j = 0; j < h; j++) {
+    int py = y + j * cell - yo;
+    if (py >= BAND) return;
+    bool show = py + cell > 0;
+    for (int i = 0; i < w;) {
+      uint8_t b = pgm_read_byte(z++), v = b & 15;
+      int n = (b >> 4) + 1;
+      if (show && v) band.fillRect(x + (flip ? w - i - n : i) * cell, py, n * cell, cell, pal[v]);
+      i += n;
+    }
+  }
+}
+void bubbleAt(const char *s, int cx, int by) {
+  int w = textWidth(s) + 12, bx = constrain(cx - w / 2, 4, 316 - w);
+  box(bx, by, w, 17, PAPER, EDGE);
+  text(s, bx + 6, by + 5, INK);
+}
+
+void drawScene(uint32_t now) {
+  const Saved &s = pet.s;
+  bool night = s.lightsOff, playing = game.type != G_NONE;
+  int catX = 64 + lroundf(catAt());
+  uint8_t room = pet.s.room < ROOMS_READY ? pet.s.room : 0;
+  float hr = hourNow();
+  float dim = night ? 1 : 0.62f * nightAmt(hr);
+#include "decor.h"
+  for (const Mark &m : pet.marks) if (m.t > 0) { rect(104 + m.x, FLOOR - 8, 22, 4, rgb(58, 42, 38)); rect(108 + m.x, FLOOR - 10, 14, 8, rgb(58, 42, 38)); }
+
+  int frame;
+  if (shown == A_COUNT) {
+    float a = atan2f(game.gx - (catX + 96), -(game.gy - 120));
+    int k = ((int)lroundf(a / (PI / 8)) + 16) % 16;
+    frame = (9 + (k >> 3)) * 8 + (k & 7);
+  } else {
+    const Anim &an = ANIMS[shown];
+    frame = an.sheet * 88 + an.row * 8 + (int)(fmodf(animMs, an.ms) / an.ms * an.frames);
+  }
+  Stage stage = pet.stage();
+  float tt = (now % 600000) / 1000.0f;
+  if (shown == A_ASHES) {
+    int ax = catX + 96;
+    const int pile[4][2] = {{44, 6}, {34, 11}, {22, 16}, {10, 20}};
+    for (int i = 0; i < 4; i++) rect(ax - pile[i][0], FLOOR - 2 - pile[i][1], pile[i][0] * 2, pile[i][1], rgb(58 + i * 16, 54 + i * 16, 68 + i * 18));
+    for (int i = 0; i < 5; i++) rect(ax - 30 + i * 14 + (i % 2) * 3, FLOOR - 7 - (i * 5) % 11, 3, 3, (int)(tt * 5 + i) % 3 ? ORANGE : YELLOW);
+    for (int i = 0; i < 4; i++) { float k = fmodf(tt / 2.2f + i / 4.0f, 1); rect(ax - 12 + i * 8 + sinf(k * 6 + i) * 7, FLOOR - 26 - k * 70, 6 - k * 3, 6 - k * 3, k < 0.5f ? rgb(138, 134, 160) : rgb(90, 86, 104)); }
+  } else { lift = lroundf(couchLift());
+    drawPose(Z(SPR, stage * SPR_STAGE + (wake == 1 ? 88 + 8 + 2 : wake == 3 ? 88 + 8 + (wakeT > 0.85f ? 3 : 4) : frame)), catPal, catX + 96, catCell); lift = 0; }
+  if (shown == A_BURN) for (int i = 0; i < 14; i++) {
+    float k = fmodf(tt * 2 + i * 0.37f, 1);
+    rect(catX + 40 + (i * 53) % 112 + sinf(k * 7 + i) * 4, FLOOR - 4 - k * (60 + animMs / 30), 8 - k * 5, 10 - k * 5, k < 0.4f ? YELLOW : k < 0.75f ? ORANGE : rgb(232, 65, 46));
+  }
+  if (s.cle < 30 && !pet.busy() && catCell == 3) for (int i = 0; i < 4; i++) rect(catX + 52 + i * 26 + sinf(now / 300.0f + i) * 4, 150 + cosf(now / 250.0f + i * 2) * 5, 3, 3, rgb(138, 122, 82));
+
+  int mx = catX + 96, my = mouthY();
+  if (shown == A_FIRE && game.type != G_CHASE && catCell == 3) {
+    int n = stage == S_BABY ? 1 : stage == S_YOUNG ? 2 + (now / 80) % 2 : 3 + (now / 80) % 3;
+    for (int i = 0; i < n; i++) rect(mx + 8 + i * 3, my - 3 - i, 9 + i * 7, 9 + i * 2, i < 2 ? YELLOW : ORANGE);
+    rect(mx + 10, my, 12, 4, rgb(255, 243, 176));
+  }
+  if (shown == A_EAT && animMs < 1800) sprite(*FOOD_OBJ[pet.food], mx, my + 10, animMs < 900 ? 3 : 2);
+  if (pet.ev.kind && !playing) {
+    float p = 1 - pet.ev.t / pet.ev.dur;
+    static const Obj *const GIFTS[5] = {&OBJ_FISH, &OBJ_HEART, &OBJ_BUTTERFLY1, &OBJ_CHILI, &OBJ_BALL};
+    static const uint16_t PARTY[5] = {YELLOW, PINK, BLUE, GREEN, LILAC};
+    switch (pet.ev.kind) {
+      case EV_GIFT: sprite(*GIFTS[pet.ev.arg % 5], mx, FLOOR - 16 + sinf(tt * 5) * 2, 3); break;
+      case EV_STAR: {
+        int sx = 30 + 260 * p, sy = 24 + 50 * p;
+        for (int i = 1; i < 7; i++) rect(sx - i * 6, sy - i, 5, 2, i < 3 ? YELLOW : rgb(140, 120, 70));
+        rect(sx - 1, sy - 1, 4, 4, PAPER);
+        break;
+      }
+      case EV_VISITOR: sprite(sinf(tt * 14) > 0 ? OBJ_BUTTERFLY1 : OBJ_BUTTERFLY2, game.gx, game.gy, 2); break;
+      case EV_SNOW:
+        for (int i = 0; i < 26; i++) rect((i * 53 + (int)(sinf(tt + i) * 6) + 320) % 320, 18 + fmodf(tt * (22 + i % 5 * 5) + i * 41, FLOOR - 22), 2, 2, PAPER);
+        break;
+      case EV_PETALS:
+        for (int i = 0; i < 20; i++) rect((i * 53 + (int)(tt * 18)) % 320, 18 + fmodf(tt * (16 + i % 4 * 5) + i * 41, FLOOR - 22), 3, 2, i % 3 ? PINK : PAPER);
+        break;
+      case EV_CONFETTI:
+        for (int i = 0; i < 30; i++) rect((i * 37 + (int)(sinf(tt * 3 + i) * 5) + 320) % 320, 18 + fmodf(tt * (60 + i % 6 * 12) + i * 29, FLOOR - 22), 3, 3, PARTY[i % 5]);
+        break;
+      case EV_HEARTS:
+        for (int i = 0; i < 8; i++) sprite(OBJ_HEART, 24 + i * 39, 22 + fmodf(tt * (26 + i % 3 * 8) + i * 47, FLOOR - 40), 2);
+        break;
+      case EV_STARS:
+        for (int i = 0; i < 5; i++) {
+          float q = fmodf(tt * 0.45f + i * 0.23f, 1);
+          int sx = (i * 67) % 200 + 180 * q, sy = 18 + (i * 29) % 40 + 70 * q;
+          for (int k = 1; k < 6; k++) rect(sx - k * 6, sy - k * 2, 5, 2, k < 3 ? YELLOW : rgb(140, 120, 70));
+          rect(sx - 1, sy - 1, 4, 4, PAPER);
+        }
+        break;
+      case EV_LEAVES:
+        for (int i = 0; i < 34; i++) rect((i * 47 + (int)(sinf(tt * 2 + i) * 9) + 320) % 320, 16 + fmodf(tt * (30 + i % 5 * 9) + i * 37, FLOOR - 20), 5, 3, i % 3 == 0 ? YELLOW : i % 3 == 1 ? ORANGE : rgb(196, 110, 60));
+        break;
+      case EV_GUST:
+        for (int i = 0; i < 9; i++) { int gx = (int)(tt * (150 + i * 23) + i * 71) % 400 - 60; rect(gx, 30 + i * 17, 26 + i % 3 * 12, 2, rgb(120, 130, 170)); }
+        for (int i = 0; i < 6; i++) rect((int)(tt * 190 + i * 97) % 380 - 30, 60 + i * 21 + sinf(tt * 6 + i) * 10, 5, 3, i % 2 ? GREEN : ORANGE);
+        break;
+      case EV_RAIN:
+        for (int i = 0; i < 40; i++) { int ry = fmodf(tt * 260 + i * 53, FLOOR - 16); rect((i * 37 + ry / 3) % 320, 14 + ry, 2, 7, BLUE); }
+        break;
+      case EV_RAINBOW: {
+        static const uint16_t BOW[5] = {rgb(232, 65, 46), ORANGE, YELLOW, GREEN, BLUE};
+        float grow = min(1.0f, (float)p * 6);
+        for (int ax = -130; ax <= -130 + 260 * grow; ax += 3) { int ay = sqrtf(130.0f * 130 - (float)ax * ax) * 0.62f; for (int c = 0; c < 5; c++) rect(160 + ax, 120 - ay + c * 4, 3, 4, BOW[c]); }
+        break;
+      }
+      case EV_NOTES:
+        for (int i = 0; i < 3; i++) icon(ICONS[5], mx + 44 + i * 16 + sinf(tt * 3 + i) * 4, 112 - fmodf(tt * 22 + i * 23, 64), PARTY[i]);
+        break;
+      default: break;
+    }
+  }
+  for (const Fx &e : fx) {
+    if (e.t <= 0) continue;
+    if (e.kind == 'd') { rect(e.x - 2, e.y + 14, 3, 3, PAPER); rect(e.x + 3, e.y + 8, 4, 4, PAPER); box(e.x + 6, e.y - 14, 30, 20, PAPER, EDGE); sprite(OBJ_FISH, e.x + 21, e.y - 4, 2); }
+    else if (e.kind == 'z') text("z", e.x + (2.5f - e.t) * 6, e.y - (2.5f - e.t) * 14, rgb(184, 176, 220), 0, e.t < 1.2f ? 2 : 1);
+    else sprite(OBJ_HEART, e.x, e.y - (1.6f - e.t) * 26, 2);
+  }
+
+  if (playing) {
+    for (const auto &it : game.items) if (it.on) sprite(it.bad ? OBJ_DROP : OBJ_FISH, it.x, it.y, 3);
+    for (const auto &m : game.moths) if (m.on) sprite(sinf(m.ph * 3) > 0 ? OBJ_BUTTERFLY1 : OBJ_BUTTERFLY2, m.x, m.y, 2);
+    for (const auto &b : game.shots) if (b.on) sprite(OBJ_BALL, b.x, b.y, 2);
+    box(52, 16, 216, 34, INK, EDGE);
+    char line[40];
+    if (game.type == G_BREATHE) { snprintf(line, sizeof(line), "%s", GAME_NAMES[game.type]); int w = 40 + 160 * game.k; rect(58, 50, 204, 8, BTN); rect(160 - w / 2, 52, w, 4, LILAC); }
+    else snprintf(line, sizeof(line), "%s   %d", GAME_NAMES[game.type], game.score);
+    text(line, 160, 22, YELLOW, 1);
+    if (game.type != G_SIMON) rect(60, 34, 200 * game.t / game.dur, 2, YELLOW);
+    if (game.label) text(game.label, 160, 38, PAPER, 1);
+  }
+
+  if (visit.kind) {
+    if (ian.on) {
+      int row;
+      const Anim &an = ianAnim(ian.act, row);
+      drawPose(Z(IAN, pet.iStage() * IAN_STAGE + row * 8 + (int)(fmodf(visit.t * 1000, an.ms) / an.ms * an.frames)), IAN_PAL, ian.x, 3);
+      if (ian.textT > 0) bubbleAt(ian.text, ian.x, 74);
+    }
+    if (bolt > 0) {
+      static const int8_t Z[6] = {0, 10, -6, 8, -8, 4};
+      for (int k = 0; k < 5; k++) for (int q = 0; q < 6; q++) rect(boltX + Z[k] + (Z[k + 1] - Z[k]) * q / 6, 16 + k * 30 + q * 5, 4, 6, k % 2 ? PAPER : YELLOW);
+    }
+    uint16_t pal[16];
+    memcpy(pal, ONDINE_PAL, sizeof(pal));
+    if (visit.pyjama) { pal[ONDINE_TOP] = pal[ONDINE_LEGS] = rgb(238, 228, 204); pal[ONDINE_SHOES] = rgb(214, 180, 110); }
+    if (actors[MARINE].on) drawPose(Z(MARINE, actors[MARINE].pose), MARINE_PAL, actors[MARINE].x, 2, actors[MARINE].flip, FAM_W, FAM_H, FAM_FOOT);
+    if (actors[ONDINE].on) drawPose(Z(ONDINE, actors[ONDINE].pose), pal, actors[ONDINE].x, 2, actors[ONDINE].flip, FAM_W, FAM_H, FAM_FOOT);
+    const Actor &M = actors[MARINE], &O = actors[ONDINE];
+    if (visit.sweeping) {
+      int hx = M.x + (M.flip ? -48 : 48), hy = 108, bx = visit.broom, by = FLOOR - 10;
+      for (int q = 0; q <= 10; q++) rect(hx + (bx - hx) * q / 10 - 1, hy + (by - hy) * q / 10, 3, 9, rgb(150, 104, 62));
+      rect(bx - 8, by, 16, 7, rgb(232, 200, 96));
+      for (int q = 0; q < 4; q++) rect(bx - 7 + q * 4, by + 3, 1, 4, rgb(184, 148, 58));
+    }
+    if (M.on && M.textT > 0) bubbleAt(M.text, M.x + (M.x < 160 ? 1 : -1) * (textWidth(M.text) / 2 + 54), 22);
+    if (O.on && O.textT > 0) bubbleAt(O.text, O.x, 46);
+  }
+
+  if (pet.bubble[0] && menu == M_NONE && !playing) {
+    int w = textWidth(pet.bubble) + 12, bx = constrain(catX + 96 - w / 2, 4, 316 - w), by = visit.kind ? 52 : shown == A_SLEEP ? 84 - lroundf(couchLift()) : 30;
+    box(bx, by, w, 17, PAPER, EDGE); rect(bx + w / 2 - 3, by + 16, 6, 3, PAPER);
+    text(pet.bubble, bx + 6, by + 5, INK);
+  }
+
+  const float values[4] = {s.sat, s.ene, s.moo, s.cle};
+  const uint16_t colors[4] = {AMBER, YELLOW, PINK, BLUE};
+  for (int i = 0; i < 4; i++) {
+    int x = 6 + i * 44;
+    uint16_t c = values[i] < 25 && (now / 400) % 2 ? YELLOW : colors[i];
+    icon(ICONS[i], x, 6, c);
+    for (int j = 0; j < 5; j++) rect(x + 10 + j * 6, 7, 5, 5, values[i] > j * 20 + 4 ? c : BTN);
+  }
+  { char n[12]; snprintf(n, sizeof(n), "%lu", (unsigned long)s.embers); icon(ICONS[7], 204, 6, ORANGE); text(n, 216, 6, ORANGE);
+    float h = setClock ? hourNow() : -1; if (h >= 0) { snprintf(n, sizeof(n), "%02d:%02d", (int)h, (int)(h * 60 + 0.5f) % 60); text(n, 278 - textWidth(n), 6, MUTED); }
+    if (wifiState != WF_OFF) {
+      static uint32_t seen = 0; static int8_t level = 0;
+      if (now - seen > 2000 || !seen) { seen = now | 1; int r = wifiState == WF_ON ? WiFi.RSSI() : -100; level = r > -55 ? 4 : r > -67 ? 3 : r > -78 ? 2 : r > -95 ? 1 : 0; }
+      bool blink = (now / 500) % 2;
+      for (int i = 0; i < 4; i++) {
+        uint16_t c = wifiState == WF_ON ? (i < level ? PAPER : EDGE) : wifiState == WF_SETUP ? (blink ? YELLOW : EDGE) : (blink && i == 0 ? PAPER : EDGE);
+        rect(282 + 3 * i, 13 - 2 * i, 2, 2 + 2 * i, c);
+      }
+    }
+    if (gainT > 0) { snprintf(n, sizeof(n), "+%u", gainN); text(n, 250, 22 + (int)((1.6f - gainT) * 8), ORANGE); } }
+  if (s.sick && (now / 500) % 2) icon(ICONS[4], 184, 6, GREEN);
+  box(296, 4, 18, 13, BTN, EDGE); text("i", 305, 7, PAPER, 1);
+
+  rect(0, BAR, W, 32, INK);
+  if (game.type == G_SIMON) {
+    for (int i = 0; i < 4; i++) {
+      bool lit = game.phase == P_SHOW && game.cur == i && game.pt > 0.2f;
+      box(2 + i * 79, BAR + 3, 77, 26, lit ? AMBER : game.phase == P_INPUT ? BTN : rgb(38, 34, 51), EDGE);
+      text(MOVE_NAMES[i], 2 + i * 79 + 38, BAR + 12, lit ? INK : PAPER, 1);
+    }
+  } else if (playing) {
+    text(GAME_HINTS[game.type], 160, BAR + 12, MUTED, 1);
+  } else for (int i = 0; i < 5; i++) {
+    bool on = (i == 4 && s.lightsOff) || (i == 0 && menu == M_FOOD) || (i == 1 && menu == M_GAMES) || (i == 2 && menu == M_CARE);
+    box(2 + i * 127 / 2, BAR + 3, 61, 26, on ? VIOLET : BTN, EDGE);
+    text(BUTTONS[i], 2 + i * 127 / 2 + 31, BAR + 12, PAPER, 1);
+  }
+  if (canClean()) { box(6, 146, 26, 24, BTN, YELLOW); icon(ICONS[6], 12, 151, YELLOW, 2); }
+  if (canScold()) {
+    int dy = lroundf(sinf(now / 140.0f) * 2);
+    box(232, 150 + dy, 80, 26, ORANGE, YELLOW);
+    text("Tsss !!", 272, 159 + dy, INK, 1);
+  }
+
+  if (menu == M_FOOD) {
+    box(40, 148, 240, 54, INK, LILAC);
+    for (int i = 0; i < FOOD_COUNT; i++) {
+      box(48 + i * 76, 156, 68, 38, BTN, EDGE);
+      sprite(*FOOD_OBJ[i], 48 + i * 76 + 34, 167, 2);
+      text(FOOD_NAMES[i], 48 + i * 76 + 34, 180, PAPER, 1);
+    }
+  }
+  if (menu == M_GAMES) {
+    box(40, 112, 240, 90, INK, LILAC);
+    for (int i = 0; i < 4; i++) { box(46 + (i % 2) * 116, 118 + (i / 2) * 40, 112, 36, BTN, EDGE); text(GAME_NAMES[i + 1], 46 + (i % 2) * 116 + 56, 132 + (i / 2) * 40, PAPER, 1); }
+  }
+  if (menu == M_CARE) {
+    box(78, 148, 164, 54, INK, LILAC);
+    for (int i = 0; i < 2; i++) {
+      box(86 + i * 76, 156, 68, 38, BTN, EDGE);
+      sprite(i ? OBJ_TEA : OBJ_DROP, 86 + i * 76 + 34, 167, 2);
+      text(i ? "Tisane" : "Bain", 86 + i * 76 + 34, 180, PAPER, 1);
+    }
+  }
+  if (menu == M_INFO) {
+    box(30, 24, 260, 176, INK, LILAC);
+    text("Ilun", 160, 34, YELLOW, 1);
+    char line[56];
+    if (s.life > 1) snprintf(line, sizeof(line), "%s, %.1f j d'éveil, vie %u", STAGE_NAMES[stage], s.age / 86400, s.life);
+    else snprintf(line, sizeof(line), "%s, %.1f jour(s) d'éveil", STAGE_NAMES[stage], s.age / 86400);
+    text(line, 44, 54, PAPER);
+    if (s.sick) { snprintf(line, sizeof(line), "Un %s : une tisane ?", SICK_NAMES[s.sick]); text(line, 44, 67, GREEN); }
+    else text("En pleine forme", 44, 67, MUTED);
+    text("Caractère :", 44, 84, MUTED);
+    const char *words[6];
+    int n = pet.describe(words);
+    for (int i = 0; i < n; i++) text(words[i], 52 + (i % 2) * 118, 97 + (i / 2) * 13, PAPER);
+    text("Complicité du jour", 44, 142, MUTED); rect(160, 143, 110, 8, BTN); rect(160, 143, 1.1f * pet.today, 8, PINK);
+    text("Education", 44, 162, MUTED); rect(130, 163, 140, 8, BTN); rect(130, 163, 1.4f * s.disc, 8, BLUE);
+    box(38, 178, 60, 18, BTN, wifiState == WF_ON ? GREEN : EDGE); text("Wi-Fi", 68, 183, wifiState == WF_ON ? GREEN : PAPER, 1);
+    box(104, 178, 86, 18, BTN, EDGE); text("Réglages", 147, 183, PAPER, 1);
+    box(196, 178, 86, 18, BTN, YELLOW); text("Boutique", 239, 183, YELLOW, 1);
+  }
+  if (menu == M_WIFI) {
+    box(30, 24, 260, 176, INK, LILAC);
+    text("Wi-Fi", 160, 34, YELLOW, 1);
+    char line[56];
+    if (wifiState == WF_SETUP) {
+      text("1. Sur votre téléphone, rejoignez", 44, 56, PAPER); text("le réseau Wi-Fi :", 58, 69, PAPER);
+      text("Ilun", 170, 69, YELLOW);
+      snprintf(line, sizeof(line), "mot de passe : %s", wifiKey); text(line, 58, 84, YELLOW);
+      text("2. La page de réglage s'ouvre", 44, 104, PAPER); text("(sinon, ouvrez 192.168.4.1)", 58, 117, MUTED);
+      text("3. Choisissez le Wi-Fi de la maison", 44, 137, PAPER);
+#ifdef ILUN_LAB
+      if (blePass) { snprintf(line, sizeof(line), "Ou par l'application, code : %06lu", (unsigned long)blePass); text(line, 44, 154, GREEN); }
+#endif
+      box(104, 170, 112, 20, BTN, EDGE); text("Annuler", 160, 176, PAPER, 1);
+    } else {
+      if (wifiState == WF_OFF) text("Pas encore réglé.", 44, 58, PAPER);
+      else { snprintf(line, sizeof(line), wifiState == WF_ON ? "Relié à %.24s" : "Recherche de %.24s", wifiSsid); text(line, 44, 58, wifiState == WF_ON ? GREEN : PAPER); }
+      if (wifiState == WF_ON) { snprintf(line, sizeof(line), "Adresse : %s", WiFi.localIP().toString().c_str()); text(line, 44, 73, MUTED); }
+      text("Avec le Wi-Fi, Ilun suit Claude", 44, 98, MUTED); text("sans câble vers l'ordinateur.", 44, 111, MUTED);
+      box(84, 146, 152, 22, BTN, YELLOW); text(wifiState == WF_OFF ? "Régler le Wi-Fi" : "Changer de réseau", 160, 153, YELLOW, 1);
+      text("(touchez ailleurs pour fermer)", 160, 184, EDGE, 1);
+    }
+  }
+  if (menu == M_SET) {
+    box(30, 24, 260, 176, INK, LILAC);
+    text("Réglages", 160, 34, YELLOW, 1);
+    text("Luminosité", 44, 54, MUTED);
+    box(44, 68, 46, 26, BTN, EDGE); text("-", 67, 77, PAPER, 1);
+    box(230, 68, 46, 26, BTN, EDGE); text("+", 253, 77, PAPER, 1);
+    for (int i = 0; i < 5; i++) box(104 + i * 23, 72, 19, 18, i < setLum ? YELLOW : BTN, EDGE);
+    text("Horloge en haut de l'écran", 44, 124, PAPER);
+    box(232, 118, 44, 20, BTN, setClock ? GREEN : EDGE); text(setClock ? "oui" : "non", 254, 124, setClock ? GREEN : MUTED, 1);
+#ifdef ILUN_LAB
+    box(214, 49, 62, 15, BTN, setAuto ? GREEN : EDGE); text(setAuto ? "auto : oui" : "auto : non", 245, 53, setAuto ? GREEN : MUTED, 1);
+    char v[2] = {(char)('0' + setVol), 0};
+    text("Son", 44, 148, PAPER);
+    box(232, 142, 44, 18, BTN, setVol ? GREEN : EDGE); text(setVol ? v : "muet", 254, 147, setVol ? GREEN : MUTED, 1);
+    text(sdOk ? "Lueur au dos  (carte SD : oui)" : "Lueur au dos", 44, 168, PAPER);
+    box(232, 162, 44, 18, BTN, setGlow ? GREEN : EDGE); text(setGlow ? "oui" : "non", 254, 167, setGlow ? GREEN : MUTED, 1);
+#endif
+    text("(touchez ailleurs pour fermer)", 160, 186, EDGE, 1);
+  }
+  if (menu == M_SHOP) {
+    box(30, 24, 260, 176, INK, LILAC);
+    char n[24];
+    text("Boutique", 44, 33, YELLOW);
+    snprintf(n, sizeof(n), "%lu", (unsigned long)s.embers); icon(ICONS[7], 222, 33, ORANGE); text(n, 234, 33, ORANGE);
+    for (int i = 1; i < ROOM_TOTAL; i++) {
+      int y = 48 + (i - 1) * 22;
+      bool has = owns(i), ready = i < ROOMS_READY, ok = ready && !has && s.embers >= ROOM_PRICE[i];
+      box(36, y, 248, 20, ok ? BTN : INK, ok ? YELLOW : BTN);
+      text(ROOM_NAMES[i], 44, y + 6, has || ok ? PAPER : MUTED);
+      if (has) snprintf(n, sizeof(n), "acquise"); else snprintf(n, sizeof(n), ready ? "%u" : "%u - bientôt", ROOM_PRICE[i]);
+      text(n, 276 - textWidth(n), y + 6, has ? GREEN : ok ? YELLOW : MUTED);
+    }
+    text("(touchez une pièce, ou ailleurs)", 160, 186, EDGE, 1);
+  }
+  if (canRoam() && roomCount() > 1) {
+    box(2, 86, 14, 26, BTN, EDGE); text("<", 9, 95, PAPER, 1);
+    box(304, 86, 14, 26, BTN, EDGE); text(">", 311, 95, PAPER, 1);
+  }
+}
+
+void render(uint32_t now) {
+  for (yo = 0; yo < H; yo += BAND) { drawScene(now); band.pushSprite(0, yo); }
+}
+
+bool onCat(int x, int y) { return abs(x - (64 + (int)catAt() + 96)) < 60 && y > 50 && y < FLOOR; }
+
+void tap(int x, int y) {
+  if (menu == M_INFO) { menu = y >= 174 && y < 200 ? (x >= 193 && x < 288 ? M_SHOP : x >= 101 && x < 193 ? M_SET : x >= 34 && x < 101 ? M_WIFI : M_NONE) : M_NONE; return; }
+  if (menu == M_SET) {
+    if (y >= 62 && y < 100 && x >= 40 && x < 100) setBright(setLum - 1);
+    else if (y >= 62 && y < 100 && x >= 220 && x < 280) setBright(setLum + 1);
+    else if (y >= 62 && y < 100 && x >= 100 && x < 220) setBright(1 + (x - 104) / 23);
+    else if (y >= 112 && y < 140 && x >= 40 && x < 280) { setClock = !setClock; prefs.putBool("clock", setClock); }
+#ifdef ILUN_LAB
+    else if (y >= 44 && y < 62 && x >= 205 && x < 285) { setAuto = !setAuto; prefs.putBool("auto", setAuto); }
+    else if (y >= 140 && y < 161 && x >= 40 && x < 280) { setVol = (setVol + 1) % 4; prefs.putUChar("vol", setVol); play(S_HAPPY); }
+    else if (y >= 161 && y < 182 && x >= 40 && x < 280) { setGlow = !setGlow; prefs.putBool("glow", setGlow); }
+#else
+    else if (y >= 140 && y < 146 && x >= 40 && x < 280) { setClock = !setClock; prefs.putBool("clock", setClock); }
+#endif
+    else menu = M_NONE;
+    return;
+  }
+  if (menu == M_WIFI) {
+    if (wifiState == WF_SETUP) { if (x >= 96 && x < 224 && y >= 164 && y < 196) { wifiStopSetup(); menu = M_NONE; } return; }
+    if (x >= 80 && x < 240 && y >= 140 && y < 174) wifiSetup(); else menu = M_NONE;
+    return;
+  }
+  if (menu == M_SHOP) return shopTap(x, y);
+  if (game.type != G_NONE) return tapGame(x, y);
+  if (pet.busy()) { menu = M_NONE; if (pet.act == A_ASHES) pet.actT = min(pet.actT, 0.8f); return; }
+  if (menu == M_FOOD) {
+    int i = (x - 48) / 76;
+    if (x >= 48 && y > 156 && y < 194 && i < FOOD_COUNT) pet.feed((Food)i);
+    menu = M_NONE; return;
+  }
+  if (menu == M_GAMES) {
+    int c = (x - 46) / 116, r = (y - 118) / 40;
+    menu = M_NONE;
+    if (x >= 46 && y >= 118 && c < 2 && r < 2) startGame((GameType)(r * 2 + c + 1));
+    return;
+  }
+  if (menu == M_CARE) {
+    int i = (x - 86) / 76;
+    menu = M_NONE;
+    if (x >= 86 && y > 156 && y < 194 && i < 2) { if (i) pet.tea(); else pet.wash(); }
+    return;
+  }
+  if (canRoam() && roomCount() > 1 && y >= 78 && y < 120 && (x < 24 || x >= 296)) return roomArrow(x < 24 ? -1 : 1);
+  if (canClean() && x < 40 && y >= 138 && y < 178) { cleanWho = MARINE; pet.wantVisit = V_CLEAN; return; }
+  if (canScold() && x >= 228 && x < 316 && y >= 144 && y < 182) { pet.scold(); return; }
+  if (y >= BAR) {
+    switch (constrain((x - 2) * 2 / 127, 0, 4)) {
+      case 0: menu = M_FOOD; break;
+      case 1: if (pet.canPlay()) menu = M_GAMES; break;
+      case 2: menu = M_CARE; break;
+      case 3: pet.praise(); break;
+      case 4: pet.lights(); break;
+    }
+    return;
+  }
+  if (x > 288 && y < 24) { menu = M_INFO; return; }
+  if (onCat(x, y)) pet.poke();
+}
+
+void readTouch() {
+  static int sx, sy, misses = 0;
+  static float stroke = 0;
+  if (touch.tirqTouched() && touch.touched()) {
+    TS_Point p = touch.getPoint();
+    int x = constrain(map(p.x, T_X0, T_X1, 0, W - 1), 0, W - 1), y = constrain(map(p.y, T_Y0, T_Y1, 0, H - 1), 0, H - 1);
+    misses = 0;
+    if (!finger.down) { finger.down = true; sx = finger.x = x; sy = finger.y = y; stroke = 0; return; }
+    if (onCat(x, y) && menu == M_NONE && game.type == G_NONE && !pet.busy()) {
+      stroke += hypotf(x - finger.x, y - finger.y);
+      if (stroke > 45) { stroke = 0; pet.pet(); }
+    }
+    finger.x = x; finger.y = y;
+  } else if (finger.down && ++misses >= 2) {
+    finger.down = false;
+    if (hypotf(finger.x - sx, finger.y - sy) < 12) tap(finger.x, finger.y);
+  }
+}
+
+void handleLine(const char *line, Print &out) {
+  if (!strcmp(line, "PING")) out.println("PONG ilun 5");
+#ifdef ILUN_LAB
+  else if (!strcmp(line, "LDR")) out.println((int)ldr);
+#endif
+  else if (!strncmp(line, "C:", 2)) {
+    lastClaude = millis();
+    const char *v = line + 2;
+    pet.claudeEvent(!strcmp(v, "work") ? C_WORKING : !strcmp(v, "wait") ? C_WAITING : !strcmp(v, "error") ? C_ERROR : C_NONE);
+  }
+}
+void readSerial() {
+  static char line[24];
+  static uint8_t n = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\n' && c != '\r') { if (n < sizeof(line) - 1) line[n++] = c; continue; }
+    line[n] = 0; n = 0;
+    handleLine(line, Serial);
+  }
+  if (pet.claude != C_NONE && millis() - lastClaude > 90000) pet.claude = C_NONE;
+}
+
+uint32_t splashT = 0;
+bool splashDrawn = false;
+void splashStart() { splashT = (millis() + 1500) | 1; splashDrawn = false; }
+bool splash(uint32_t now) {
+  if (!splashT) return false;
+  if ((int32_t)(now - splashT) >= 0) { splashT = 0; return false; }
+  if (!splashDrawn) {
+    const int k = 6, x0 = (W - LOGO_W * k) / 2, y0 = (H - LOGO_H * k) / 2;
+    tft.fillScreen(rgb(21, 19, 28));
+    for (int y = 0; y < LOGO_H; y++) for (int x = 0; x < LOGO_W; x++) {
+      char c = pgm_read_byte(&LOGO[y * LOGO_W + x]);
+      if (c != ' ') tft.fillRect(x0 + x * k, y0 + y * k, k, k, c == 'o' ? rgb(255, 201, 40) : c == '^' ? rgb(255, 143, 177) : PAPER);
+    }
+    const uint16_t soft = rgb(100, 116, 139);
+    const int cx = (W - (16 + AKAZIAS_W)) / 2, ly = 216;
+    tft.drawCircle(cx + 5, ly + 9, 5, soft);
+    tft.setTextColor(soft);
+    tft.drawString("c", cx + 3, ly + 6, 1);
+    tft.setSwapBytes(true);
+    tft.pushImage(cx + 16, ly, AKAZIAS_W, AKAZIAS_H, AKAZIAS);
+    tft.setSwapBytes(false);
+    splashDrawn = true;
+  }
+  return true;
+}
+
+void save() { prefs.putBytes("pet", &pet.s, sizeof(Saved)); pet.dirty = false; lastSave = millis(); }
+void load() {
+  Saved d;
+  size_t len = prefs.getBytesLength("pet");
+  const size_t V4 = offsetof(Saved, embers);
+  if (len == sizeof(Saved) && prefs.getBytes("pet", &d, sizeof(Saved)) && d.v == 5) pet.s = d;
+  else if (len == V4 && (d = Saved(), prefs.getBytes("pet", &d, V4)) && d.v == 4) { d.v = 5; d.rooms = 1; pet.s = d; save(); }
+#ifdef ILUN_LAB
+  else if (sdRestore(d)) { pet.s = d; save(); }
+#endif
+  else { pet.birth(); save(); }
+}
+
+void setup() {
+  Serial.begin(115200);
+  for (int pin : {PIN_LED_R, PIN_LED_G, PIN_LED_B}) { pinMode(pin, OUTPUT); digitalWrite(pin, HIGH); }
+  tft.init();
+  tft.setRotation(1);
+  tft.fillScreen(TFT_BLACK);
+  pinMode(PIN_BACKLIGHT, OUTPUT); digitalWrite(PIN_BACKLIGHT, HIGH);
+  band.setColorDepth(16);
+  band.createSprite(W, BAND);
+  touchSpi.begin(T_CLK, T_MISO, T_MOSI, T_CS);
+  touch.begin(touchSpi);
+  touch.setRotation(1);
+  randomSeed(esp_random());
+  prefs.begin("chat", false);
+  load();
+  loadSettings();
+#ifdef ILUN_LAB
+  labSetup();
+#endif
+  wifiJoin();
+  pet.wake();
+  splashStart();
+  lastFrame = lastSave = millis();
+}
+
+void loop() {
+  uint32_t now = millis();
+  float dt = min(1.0f, (now - lastFrame) / 1000.0f);
+  lastFrame = now;
+  readTouch();
+  readSerial();
+  updateWifi();
+
+  if (game.type != G_NONE) updateGame(dt);
+  else { pet.tick(dt); updateVisit(dt); updateCouch(dt); updateRooms(dt); }
+  catCell = 3;
+
+  Act want = game.type != G_NONE ? game.anim : slideDir ? (slideDir > 0 ? A_RUNR : A_RUNL) : wake == 1 || wake == 3 ? A_SLEEP : couch > 0 && couch < 1 ? (couchDir > 0 ? A_RUNR : A_RUNL) : pet.act;
+  if (game.type == G_NONE && pet.ev.kind == EV_VISITOR && pet.act == A_LOOK) {
+    float p = 1 - pet.ev.t / pet.ev.dur;
+    game.gx = pet.ev.arg ? 332 - 344 * p : -12 + 344 * p; game.gy = 72 + sinf(p * 20) * 12;
+    want = A_COUNT;
+  }
+  memcpy(catPal, SPR_PAL, sizeof(catPal));
+  if (int hue = pet.rainbow > 0 ? 1 + (now / 350) % 5 : (pet.s.hue + pet.tint) % 6) { catPal[SPR_WING] = WINGS[hue][0]; catPal[SPR_WING_DK] = WINGS[hue][1]; }
+  if (want != shown) { shown = want; animMs = 0; }
+  animMs += dt * 1000;
+  for (Fx &e : fx) if (e.t > 0) e.t -= dt;
+  if (shown == A_SLEEP && !wake && random(100) < 4) addFx('z', 64 + catAt() + 88, 112 - couchLift(), 2.5f);
+  if (shown == A_SLEEP && !wake && pet.qn == 0 && random(4000) < 3) addFx('d', 64 + catAt() + 96, 100 - couchLift(), 4);
+  if (shown == A_PURR && random(100) < 12) addFx('h', 64 + pet.x + 96 + random(-50, 50), 90, 1.6f);
+
+  int bl = pet.s.lightsOff ? min<int>(70, LUM[setLum]) : LUM[setLum];
+#ifdef ILUN_LAB
+  labLoop(now);
+  if (screenOff) bl = 0;
+  else if (setAuto && roomDark) bl = min<int>(DARK_LUM, bl);
+#endif
+  static int blWas = -1;
+  if (bl != blWas) {
+    if (bl == 0) tft.writecommand(0x28);
+    else if (blWas == 0) tft.writecommand(0x29);
+    analogWrite(PIN_BACKLIGHT, bl);
+    blWas = bl;
+  }
+  if (!splash(now)) render(now);
+
+  if ((pet.dirty && now - lastSave > 15000) || now - lastSave > 300000) save();
+  int spare = 50 - (int)(millis() - now);
+  if (spare > 0) delay(spare);
+}

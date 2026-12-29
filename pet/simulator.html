@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mon compagnon</title>
+<style>
+  body { margin: 0; background: #15131c; color: #d8d3ea; font: 14px/1.5 -apple-system, system-ui, sans-serif;
+         display: flex; gap: 28px; padding: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .device { background: #2a2636; padding: 18px 18px 26px; border-radius: 22px; box-shadow: 0 10px 40px #0008; }
+  canvas { display: block; width: 640px; max-width: 100%; height: auto; aspect-ratio: 4 / 3; image-rendering: pixelated; border-radius: 6px;
+           background: #000; touch-action: none; cursor: pointer; }
+  .panel { max-width: 330px; }
+  .device { max-width: 100%; box-sizing: border-box; }
+  @media (max-width: 720px) { body { padding: 10px; gap: 14px; } .device { padding: 8px 8px 12px; border-radius: 14px; } }
+  h1 { font-size: 16px; margin: 0 0 4px; } h2 { font-size: 13px; margin: 18px 0 6px; color: #a79fc6; font-weight: 600; }
+  p { margin: 0 0 8px; color: #a79fc6; }
+  button, select { font: inherit; background: #3a3450; color: #e8e4f6; border: 1px solid #544c73; border-radius: 6px;
+                   padding: 4px 9px; margin: 0 4px 6px 0; cursor: pointer; }
+  button.on { background: #7a45d6; border-color: #a884ef; }
+  a { color: #c9b3ff; }
+  pre { background: #1e1b29; padding: 10px; border-radius: 6px; font: 12px/1.45 ui-monospace, Menlo, monospace; margin: 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="device"><canvas id="lcd" width="320" height="240"></canvas></div>
+<div class="panel">
+  <p><a href="index.html">← Mes compagnons</a> · <a id="edit" href="editor.html">Modifier</a></p>
+  <h1 id="title">Ilun : simulateur</h1>
+  <p>L'écran fait 320 × 240, comme celui de la carte. Cliquez à la place du doigt : glissez sur le chat pour le caresser, touchez-le pour l'appeler.</p>
+  <h2>Vitesse du temps</h2>
+  <div id="speed"></div>
+  <h2>Alimentation</h2>
+  <button id="power" class="on">Branché</button>
+  <h2>Visites</h2>
+  <p>Les visites courantes de la famille, pour voir ce que ça donne. Sur la carte, elles arrivent toutes seules.</p>
+  <div id="visits"></div>
+  <h2>Claude Code</h2>
+  <div id="claude"></div>
+  <h2>Sous le capot</h2>
+  <pre id="dbg"></pre>
+  <p style="margin-top:10px"><button id="reset">Nouvelle naissance</button> <button id="embers">+500 braises (test)</button></p>
+</div>
+<script src="objects.js"></script>
+<script src="editor/roles.js"></script>
+<script src="editor/character.js"></script>
+<script src="decor.js"></script>
+<script src="companions.js"></script>
+<script>
+
+const ME = Companions.find(new URLSearchParams(location.search).get("c")) || Companions.find(Companions.FIRST) || Companions.all()[0];
+const NAME = (ME && ME.character.name) || "Ilun", DECOR_CHOICES = ME ? ME.decor : {};
+const named = t => t.replace(/Ilu+n/g, NAME);
+"use strict";
+
+const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
+const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const FOODS = { fish: { sat: 30, name: "Poisson" }, chili: { sat: 18, name: "Piment" }, broccoli: { sat: 24, name: "Brocoli" } };
+
+const REBIRTH_H = 7800;
+const AGES = [["baby", 120], ["young", 600], ["adult", 6600], ["elder", Infinity]];
+const AGE_NAMES = { baby: "chaton", young: "jeune chat", adult: "adulte", elder: "vieux sage" };
+
+const MOD = {
+  baby: { learn: 2.0, hun: 1.3, tire: 1.4, move: 1.2, mis: 0.6, cal: 1.3 },
+  young:  { learn: 1.2, hun: 1.1, tire: 1.1, move: 1.4, mis: 1.5, cal: 1.0 },
+  adult: { learn: 0.5, hun: 1.0, tire: 1.0, move: 1.0, mis: 1.0, cal: 1.0 },
+  elder:  { learn: 0.2, hun: 0.8, tire: 1.3, move: 0.4, mis: 0.3, cal: 1.4 },
+};
+const AILMENTS = { cold: { name: "petit rhume", cry: ["Atchoum !", "Snif.", "Atchi !"] }, tummy: { name: "ventre trop plein", cry: ["Gloups.", "Burp. Pardon !", "Ouf, trop mangé."] } };
+
+function birth() {
+  const t = () => Math.round(rnd(0.15, 0.85) * 100) / 100;
+  return {
+    v: 3, age: 0, seen: "baby", life: 1,
+    sat: 70, ene: 85, moo: 70, cle: 95,
+    bond: 15, disc: 25,
+    traits: { greedy: t(), playful: t(), cuddly: t(), stubborn: t(), fearful: t() },
+    likes: { fish: rnd(0.2, 1), chili: rnd(-0.6, 1), broccoli: rnd(-1, 0.3) },
+    sick: null, sickH: 0, neglect: 0, stuffed: 0, desk: 0,
+    act: "idle", actT: 2, x: 0,
+    lastTouch: 0, deed: null, deedT: 999, pets: 0, napping: false,
+    lightsOff: false, claude: "none", powered: true,
+    bubble: "", bubbleT: 0, marks: [],
+    embers: 0, rooms: [0], room: 0,
+  };
+}
+
+const Pet = {
+  s: birth(),
+
+  stage() { const h = this.s.age / 3600; return AGES.find(a => h < a[1])[0]; },
+  mod() { return MOD[this.stage()]; },
+  learn(trait, d) { this.s.traits[trait] = clamp(this.s.traits[trait] + d * this.mod().learn, 0, 1); },
+  school(d) { this.s.disc = clamp(this.s.disc + d * Math.max(0.5, this.mod().learn)); },
+  say(text, t = 2.6) { this.s.bubble = text; this.s.bubbleT = t; },
+  busy() { return this.s.act === "burn" || this.s.act === "ashes"; },
+  phase(act, t, text) { this.s.act = act; this.s.actT = t; if (text) this.say(text, Math.min(t + 0.4, 3.2)); },
+  do(act, t, text) { if (!this.busy()) this.phase(act, t, text); },
+  reborn() {
+    const s = this.s;
+    Object.assign(s, { age: 0, seen: "baby", life: (s.life || 1) + 1, sick: null, sat: 80, ene: 90, cle: 100, moo: 85, marks: [], x: 0, disc: s.disc * 0.5 });
+    this.phase("happy", 3, "Me revoilà ! ♥");
+  },
+  deed(kind) { this.s.deed = kind; this.s.deedT = 0; },
+
+  tick(dtReal, speed) {
+    const s = this.s;
+    if (!s.powered) return;
+    const h = dtReal * speed / 3600;
+    const tr = s.traits, m = this.mod(), asleep = s.act === "sleep";
+    s.age += dtReal * speed; s.lastTouch += dtReal * speed; s.deedT += dtReal; s.desk += dtReal * speed;
+    s.pets = Math.max(0, s.pets - dtReal / 6);
+    s.sat = clamp(s.sat - h * 9 * m.hun * (1 + 0.6 * tr.greedy) * (asleep ? 0.5 : 1), 8);
+    s.ene = clamp(s.ene + h * (asleep ? 80 : -6 * m.tire * (1 + 0.4 * tr.playful) * (s.sick ? 1.5 : 1)));
+    s.cle = clamp(s.cle - h * 4);
+    let target = 62 + (s.bond - 50) * 0.3;
+    if (s.sat < 30) target -= 12; if (s.ene < 20) target -= 6; if (s.cle < 30) target -= 6; if (s.sick) target -= 6;
+    s.moo = clamp(s.moo + Math.sign(target - s.moo) * Math.min(Math.abs(target - s.moo), h * 18), 35);
+
+    s.neglect = Math.max(0, s.neglect + (s.cle < 20 ? h : -h));
+    s.stuffed = Math.max(0, s.stuffed - h / 2);
+    if (!s.sick && s.neglect > 3) this.catch("cold");
+    if (s.sick && (s.sickH -= h) <= 0) { s.sick = null; if (!asleep) this.do("happy", 2, "Ça va mieux !"); }
+
+    const st = this.stage();
+    if (st !== s.seen) { s.seen = st; this.do("happy", 3, st === "elder" ? "Me voilà sage !" : "J'ai grandi !"); }
+
+    if (s.age / 3600 >= REBIRTH_H && !asleep && !this.busy()) { s.x = 0; this.phase("burn", 3.5, "À tout de suite ! ♥"); }
+
+    if (s.desk > 3000 && !asleep) { s.desk = 0; this.do("attention", 3, pick(["Petite pause ? Étire-toi !", "Un verre d'eau ?", "Regarde au loin 20 s.", "Respire un coup avec moi ?"])); }
+
+    if (s.bubbleT > 0 && (s.bubbleT -= dtReal) <= 0) s.bubble = "";
+    s.marks = s.marks.filter(mk => (mk.t -= dtReal) > 0);
+    if (s.act === "runR") s.x = Math.min(56, s.x + 34 * dtReal);
+    if (s.act === "runL") s.x = Math.max(-56, s.x - 34 * dtReal);
+    if ((s.actT -= dtReal) <= 0) this.choose();
+  },
+  catch(kind) { const s = this.s; s.sick = kind; s.sickH = 8; s.neglect = 0; s.stuffed = 0; this.do("sneeze", 1.6, pick(AILMENTS[kind].cry)); },
+
+  choose() {
+    const s = this.s, tr = s.traits, m = this.mod();
+    if (s.act === "burn") return this.phase("ashes", 7);
+    if (s.act === "ashes") return this.reborn();
+    if (s.lightsOff || s.ene < 15 || (s.napping && s.ene < 60)) {
+      s.napping = !s.lightsOff && s.ene < 60;
+      return this.do("sleep", 6);
+    }
+    s.napping = false;
+    if (s.act === "sleep") return this.do("idle", 2, pick(["Mmh… bonjour !", "*bâille*", "Bien dormi !"]));
+    if (s.sick && rnd() < 0.2) return this.do("sneeze", 1.6, pick(AILMENTS[s.sick].cry));
+    const hungry = s.sat < 20;
+    if (!hungry && s.claude === "working" && rnd() < 0.7)
+      return this.do("work", 5, rnd() < 0.2 ? pick(["Tu gères !", "Belle avancée.", "Bonne équipe, nous deux.", "Ça prend forme !"]) : null);
+    if (!hungry && s.claude === "waiting" && rnd() < 0.65) return this.do("waiting", 2.4, pick(["Claude a une question.", "On a besoin de toi !", "Psst… par ici."]));
+    const lonely = Math.min(1, s.lastTouch / 900);
+    const w = {
+      idle: 14, look: 6,
+      wander: s.sick ? 0 : 6 * m.move * (0.5 + tr.playful) * s.ene / 100,
+      ask: s.sat < 35 ? (35 - s.sat) * 3 * (1 + tr.greedy) : 0,
+      mischief: s.sick ? 0 : (1 - s.disc / 100) * (0.3 + tr.stubborn) * (0.3 + lonely) * 7 * m.mis,
+      attention: tr.cuddly * lonely * 10 * m.cal,
+      groom: s.cle < 60 ? 5 : 1,
+      sulk: s.moo < 42 ? (42 - s.moo) * 0.5 * (0.5 + tr.stubborn) : 0,
+      nap: s.ene < 40 ? (40 - s.ene) * 0.5 : 0,
+      wise: this.stage() === "elder" ? 3 : 0,
+    };
+    let r = rnd(Object.values(w).reduce((a, b) => a + b, 0)), choice = "idle";
+    for (const k in w) { if ((r -= w[k]) <= 0) { choice = k; break; } }
+    switch (choice) {
+      case "look": return this.do("look", 3);
+      case "wander": return this.do(s.x > 20 || (s.x > -20 && rnd() < 0.5) ? "runL" : "runR", rnd(1, 2.2));
+      case "ask": return this.do("ask", 3, pick(tr.greedy > 0.6 ? ["J'ai FAIM !", "À table !!", "Mon ventre gargouille !"] : ["J'ai un petit creux.", "On mange quand ?"]));
+      case "mischief":
+        this.deed("bad"); s.marks.push({ x: s.x + rnd(40, 70), t: 600 });
+        return this.do("fire", 2.2, pick(["Hé hé hé.", "Fwoosh !", "Regarde ça !"]));
+      case "attention": return this.do("attention", 2.8, pick(["Un câlin ?", "Coucou, je suis là !", "Miaou ?"]));
+      case "groom": s.cle = clamp(s.cle + 6); this.deed("good"); return this.do("groom", 3, "*fait sa toilette*");
+      case "sulk": return this.do("sulk", 3, pick(["Hmpf.", "Je boude. Un peu.", "Pff."]));
+      case "nap": s.napping = true; return this.do("sleep", 6);
+      case "wise": return this.do("look", 3, pick(["Prends ton temps.", "Tu as bien travaillé.", "Une chose à la fois.", "Je suis fier de toi."]));
+      default: return this.do("idle", rnd(2, 5));
+    }
+  },
+
+  touched() {
+    const s = this.s, back = s.lastTouch > 7200 && s.act !== "sleep";
+    s.lastTouch = 0;
+    if (back) { s.moo = clamp(s.moo + 6); s.bond = clamp(s.bond + 1); this.do("happy", 2.4, pick(["Te revoilà ! ♥", "Tu m'as manqué !", "Enfin toi !"])); }
+    return back;
+  },
+  poke() {
+    const s = this.s; if (this.touched()) return;
+    if (s.act === "sleep") return this.say("Zzz…", 1.5);
+    this.do("look", 2, pick(["Mrrp ?", "Oui ?", "Coucou !"]));
+  },
+  pet() {
+    const s = this.s, tr = s.traits; if (this.touched()) return;
+    if (s.act === "sleep") return this.say("rrr… rrr…", 1.5);
+    if (s.act === "sulk" && rnd() < tr.stubborn * (1 - s.bond / 130)) return this.say("Hmpf. Bon… encore.", 1.5);
+    s.pets += 1;
+    if (s.pets > 4 + 6 * tr.cuddly) return this.do("look", 2.2, "Hi hi, ça chatouille !");
+    s.moo = clamp(s.moo + 4 * (0.5 + tr.cuddly)); s.bond = clamp(s.bond + 0.6);
+    this.do("purr", 2.6, pick(["Rrrrrr…", "Encore…", "♥"]));
+  },
+  feed(food) {
+    const s = this.s, like = s.likes[food], f = FOODS[food]; this.touched();
+    if (s.act === "sleep") return this.say("Zzz…", 1.5);
+    if (s.sick === "tummy") return this.do("idle", 2.2, "Plus tard, mon ventre…");
+    if (s.sat > 90) {
+      if (++s.stuffed >= 3) return this.catch("tummy");
+      return this.do("idle", 2, "Plus faim, merci !");
+    }
+    if (like < -0.3 && rnd(100) > s.disc) { this.deed("bad"); return this.do("sulk", 2.6, "Beurk ! Pas ça."); }
+    if (s.sat > 60) this.learn("greedy", 0.02);
+    s.sat = clamp(s.sat + f.sat); s.moo = clamp(s.moo + like * 8); s.bond = clamp(s.bond + 0.4);
+    s.food = food;
+    if (like < -0.3) this.deed("good");
+    this.do("eat", 2.4, like > 0.5 ? "Miam !" : like < -0.3 ? "Bon… d'accord." : "Merci !");
+    if (food === "chili") s.next = "fire";
+  },
+  canPlay() {
+    const s = this.s; this.touched();
+    if (s.act === "sleep") { this.say("Zzz…", 1.5); return false; }
+    if (s.ene < 20) { this.do("idle", 2, "Après ma sieste ?"); return false; }
+    return true;
+  },
+  played(score) {
+    const s = this.s;
+    s.moo = clamp(s.moo + 5 + score * 2); s.ene = clamp(s.ene - 8); s.bond = clamp(s.bond + 1 + score * 0.3);
+    this.learn("playful", 0.015);
+    this.do("happy", 2, score >= 6 ? "Trop fort !!" : score >= 3 ? "Encore !" : "C'était chouette !");
+  },
+  breathed() { const s = this.s; s.moo = clamp(s.moo + 6); s.bond = clamp(s.bond + 1); s.desk = 0; this.do("purr", 3, "On est bien, là."); },
+  wash() {
+    const s = this.s, scared = s.traits.fearful; this.touched();
+    s.cle = 100; s.moo = clamp(s.moo + 3 - 6 * scared); this.deed("good");
+    this.do(scared > 0.6 ? "look" : "purr", 2.6, scared > 0.6 ? "Brrr ! Mais tout propre." : "Tout propre !");
+  },
+  tea() {
+    const s = this.s; this.touched();
+    if (s.act === "sleep") return this.say("Zzz…", 1.5);
+    s.food = "tea";
+    if (!s.sick) { s.moo = clamp(s.moo + 1); return this.do("eat", 2.4, "Mmh, c'est chaud."); }
+    s.sick = null; s.bond = clamp(s.bond + 2); s.moo = clamp(s.moo + 6);
+    this.do("eat", 2.4, "Merci, ça va mieux ! ♥");
+  },
+
+  praise() {
+    const s = this.s, recent = s.deedT < 12 ? s.deed : null; this.touched(); s.deed = null;
+    if (s.act === "sleep") return this.say("Zzz…", 1.5);
+    if (recent === "good") { this.school(4); s.bond = clamp(s.bond + 1); s.moo = clamp(s.moo + 4); return this.do("happy", 2, "Je suis sage !"); }
+    if (recent === "bad") { this.school(-5); this.learn("stubborn", 0.02); return this.do("happy", 2, "Hi hi, ça marche !"); }
+    s.moo = clamp(s.moo + 1); this.do("purr", 1.8, "Merci ♥");
+  },
+  scold() {
+    const s = this.s, recent = s.deedT < 12 ? s.deed : null; this.touched(); s.deed = null;
+    if (s.act === "sleep") return this.say("Zzz…", 1.5);
+    if (recent === "bad") {
+      this.school(6); this.learn("stubborn", -0.01);
+      return this.do(s.traits.stubborn > 0.6 ? "sulk" : "sneeze", 2.2, s.traits.stubborn > 0.6 ? "Pff… d'accord." : "Oups, pardon !");
+    }
+    this.do("look", 2.2, "Hein ? Moi ?");
+  },
+  lights() {
+    const s = this.s; s.lightsOff = !s.lightsOff; this.touched();
+    if (s.lightsOff) this.do("sleep", 6, s.ene > 80 && s.traits.stubborn > 0.5 ? "Déjà ? Bon…" : "Bonne nuit !");
+    else s.actT = 0;
+  },
+  claudeEvent(state) {
+    const s = this.s, was = s.claude; s.claude = state;
+    if (s.act === "sleep") return;
+    if (state === "error") this.do("look", 2.6, pick(["Pas grave, on va trouver !", "Ça arrive. On réessaie ?"]));
+    if (state === "none" && was === "working") this.do("happy", 2.2, pick(["Bien joué !", "Et voilà le travail !"]));
+  },
+
+  describe() {
+    const tr = this.s.traits, words = [];
+    const add = (v, hi, lo) => { if (v > 0.65) words.push(hi); else if (v < 0.3) words.push(lo); };
+    add(tr.greedy, "gourmand", "petit appétit"); add(tr.playful, "joueur", "calme"); add(tr.cuddly, "câlin", "indépendant");
+    add(tr.stubborn, "têtu", "docile"); add(tr.fearful, "prudent", "téméraire");
+    if (this.s.disc > 70) words.push("bien élevé"); else if (this.s.disc < 30) words.push("espiègle");
+    return words.length ? words : ["équilibré"];
+  },
+};
+
+const cv = document.getElementById("lcd"), g = cv.getContext("2d");
+g.imageSmoothingEnabled = false;
+const load1 = src => { const i = new Image(); i.src = src; return i; };
+const img = { adult: { b: load1("spritesheet.png"), x: load1("extras.png") } };
+for (const a of ["baby", "young", "elder"]) img[a] = { b: load1(`stages/${a}.png`), x: load1(`stages/${a}_extras.png`) };
+const FW = 192, FH = 208, FLOOR = 204, BAR = 208;
+
+const ANIM = {
+  idle: ["b", 0, 6, 5500], runR: ["b", 1, 8, 1060], runL: ["b", 2, 8, 1060], attention: ["b", 3, 4, 700],
+  happy: ["b", 4, 5, 840], fail: ["b", 5, 8, 1300], sneeze: ["b", 5, 8, 1300], waiting: ["b", 6, 6, 2400], work: ["b", 7, 6, 820],
+  look: ["b", 8, 6, 2000], eat: ["x", 0, 4, 600], sleep: ["x", 1, 2, 2600], yawn: ["x", 1, 1, 1000, 2], stretch: ["x", 1, 2, 1700, 3], purr: ["x", 2, 4, 800],
+  groom: ["x", 2, 4, 1400], burn: ["x", 2, 4, 500], sulk: ["x", 3, 2, 3000], ask: ["x", 4, 2, 700], fire: ["x", 5, 3, 450],
+};
+const ICONS = {
+  ember: ["...#...", "..##...", ".###.#.", ".#####.", "######.", ".####..", "..##..."],
+  broom: ["......#", ".....#.", "....#..", "..###..", ".####..", "####...", "#.#...."],
+  hunger: ["..##...", ".####.#", "######.", "######.", ".####.#", "..##...", "......."],
+  ene: ["...##..", "..##...", ".####..", "...##..", "..##...", ".##....", "......."],
+  moo: [".#..#..", "######.", "######.", "######.", ".####..", "..##...", "......."],
+  cle: ["...#...", "..###..", "..###..", ".#####.", ".#####.", "..###..", "......."],
+  care: ["..###..", "..###..", "#######", "#######", "#######", "..###..", "..###.."],
+};
+const BUTTONS = [["Manger", "food"], ["Jouer", "play"], ["Soins", "care"], ["Bravo", "praise"], ["Dodo", "lights"]];
+
+const TSSS = { x: 232, y: 150, w: 80, h: 26 };
+
+const BROOM = { x: 6, y: 146, w: 26, h: 24 };
+const canClean = () => Pet.s.marks.length > 0 && !visit && !menu && !game && !Pet.busy() && Pet.s.act !== "sleep" && couch === 0 && !wake;
+const canScold = () => Pet.s.deed === "bad" && Pet.s.deedT < 12 && !menu && !game && !Pet.busy();
+const CARES = [["Bain", "drop", "wash"], ["Tisane", "tea", "tea"]];
+let t0 = performance.now(), animT = 0, lastAct = "", menu = null, game = null, pointer = null, drag = 0, speed = 1, fx = [];
+
+const MOVES = [["Gauche", "runL"], ["Droite", "runR"], ["Saut", "happy"], ["Feu", "fire"]];
+const recenter = dt => { Pet.s.x += (0 - Pet.s.x) * Math.min(1, dt * 6); };
+const Games = {
+
+  catcher: {
+    name: "Attrape !", hint: "Glisse le doigt : il te suit", time: 20,
+    start: () => ({ t: 20, items: [], spawn: 0.5, anim: "gaze", gx: 160, gy: 0, flash: 0 }),
+    update(G, dt) {
+      const s = Pet.s;
+      G.anim = "gaze";
+      if (pointer) {
+        const d = clamp(pointer.x - 160, -92, 92) - s.x, step = 340 * dt;
+        if (Math.abs(d) > 4) G.anim = d > 0 ? "runR" : "runL";
+        s.x += Math.abs(d) < step ? d : Math.sign(d) * step;
+      }
+      if ((G.spawn -= dt) <= 0) {
+        G.spawn = Math.max(0.35, 0.9 - (20 - G.t) * 0.025);
+        G.items.push({ x: rnd(52, 268), y: 26, vy: rnd(70, 110) + (20 - G.t) * 3, bad: rnd() < 0.25 });
+      }
+      const cx = 160 + s.x;
+      let near = null;
+      for (const it of G.items) {
+        it.y += it.vy * dt;
+        if (it.y > 92 && it.y < 128 && Math.abs(it.x - cx) < 44) {
+          it.hit = true;
+          if (it.bad) { G.score = Math.max(0, G.score - 1); G.flash = 0.5; }
+          else { G.score++; fx.push({ c: "h", x: it.x, y: 90, t: 1 }); }
+        } else if (!near || it.y > near.y) near = it;
+      }
+      G.items = G.items.filter(it => !it.hit && it.y < FLOOR - 4);
+      if (near) { G.gx = near.x; G.gy = near.y; }
+      if (G.flash > 0) { G.flash -= dt; G.anim = "sneeze"; }
+    },
+    draw(G) { for (const it of G.items) sprite(it.bad ? "drop" : "fish", it.x, it.y, 3); },
+    tap() {},
+    result: G => Math.round(G.score / 2),
+  },
+
+  targets: {
+    name: "Chasse", hint: "Touche les papillons : il tire", time: 20,
+    start: () => ({ t: 20, moths: [], shots: [], spawn: 0.3, cool: 0, fireT: 0, anim: "gaze", gx: 160, gy: 60 }),
+    update(G, dt) {
+      recenter(dt);
+      if ((G.spawn -= dt) <= 0 && G.moths.length < 3) {
+        const left = rnd() < 0.5;
+        G.spawn = rnd(0.6, 1.3);
+        G.moths.push({ x: left ? -10 : 330, y0: rnd(44, 120), y: 80, vx: (left ? 1 : -1) * rnd(40, 90), ph: rnd(6) });
+      }
+      for (const m of G.moths) { m.x += m.vx * dt; m.ph += dt * 5; m.y = m.y0 + Math.sin(m.ph) * 8; }
+      for (const b of G.shots) {
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        for (const m of G.moths) if (!m.dead && Math.hypot(m.x - b.x, m.y - b.y) < 15) { m.dead = b.dead = true; G.score++; fx.push({ c: "h", x: m.x, y: m.y + 20, t: 1 }); }
+      }
+      G.moths = G.moths.filter(m => !m.dead && m.x > -20 && m.x < 340);
+      G.shots = G.shots.filter(b => !b.dead && b.x > -10 && b.x < 330 && b.y > 10 && b.y < FLOOR);
+      G.cool -= dt; G.fireT -= dt;
+      G.anim = G.fireT > 0 ? "fire" : "gaze";
+    },
+    draw(G) {
+      for (const m of G.moths) sprite(Math.sin(m.ph * 3) > 0 ? "butterfly1" : "butterfly2", m.x, m.y, 2);
+      for (const b of G.shots) sprite("ball", b.x, b.y, 2);
+    },
+    tap(G, p) {
+      if (G.cool > 0 || p.y >= BAR) return;
+      const mx = 160 + Pet.s.x, my = 136, d = Math.hypot(p.x - mx, p.y - my) || 1;
+      G.cool = 0.35; G.fireT = 0.3; G.gx = p.x; G.gy = p.y;
+      G.shots.push({ x: mx, y: my, vx: (p.x - mx) / d * 260, vy: (p.y - my) / d * 260 });
+    },
+    result: G => Math.round(G.score / 2),
+  },
+
+  simon: {
+    name: "Fais comme moi", hint: "", time: 1,
+    start: () => ({ t: 1, noTimer: true, seq: [0, 0].map(() => Math.floor(rnd(4))), phase: "show", i: 0, cur: null, pt: 0.8, anim: "idle", label: "Regarde bien…" }),
+    update(G, dt) {
+      recenter(dt);
+      G.pt -= dt;
+      if (G.phase === "show") {
+        if (G.pt <= 0) {
+          if (G.i >= G.seq.length) { G.phase = "input"; G.pos = 0; G.cur = null; G.label = "À toi !"; }
+          else { G.cur = G.seq[G.i++]; G.pt = 0.85; }
+        }
+        G.anim = G.cur !== null && G.pt > 0.2 ? MOVES[G.cur][1] : "idle";
+      } else if (G.phase === "input") { if (G.pt <= 0) G.anim = "idle"; }
+      else if (G.phase === "ok") { if (G.pt <= 0) { G.seq.push(Math.floor(rnd(4))); G.phase = "show"; G.i = 0; G.cur = null; G.pt = 0.5; G.label = "Regarde bien…"; } }
+      else if (G.pt <= 0) G.t = 0;
+    },
+    draw() {},
+    tap(G, p) {
+      if (G.phase !== "input" || p.y < BAR) return;
+      const k = clamp(Math.floor(p.x / 80), 0, 3);
+      G.anim = MOVES[k][1]; G.pt = 0.5;
+      if (k !== G.seq[G.pos]) { G.phase = "over"; G.anim = "look"; G.pt = 1.3; G.label = "Presque !"; return; }
+      if (++G.pos >= G.seq.length) { G.score++; G.phase = "ok"; G.pt = 0.9; G.label = "Bravo !"; }
+    },
+    result: G => G.score * 2,
+  },
+
+  breathe: {
+    name: "Respire", hint: "Suis la barre, tranquillement", time: 50,
+    start: () => ({ t: 50, anim: "purr", label: "Inspire…", noScore: true }),
+    update(G, dt) {
+      recenter(dt);
+      const ph = (50 - G.t) % 10;
+      G.k = ph < 4 ? ph / 4 : 1 - (ph - 4) / 6;
+      G.label = ph < 4 ? "Inspire…" : "Expire…";
+    },
+    draw(G) { const w = 40 + 160 * (G.k || 0); g.fillStyle = "#3a3450"; g.fillRect(58, 50, 204, 8); g.fillStyle = "#a884ef"; g.fillRect(160 - w / 2, 52, w, 4); },
+    tap() {},
+    end: () => Pet.breathed(),
+  },
+};
+
+function bitmap(rows, x, y, color, k = 1) {
+  g.fillStyle = color;
+  rows.forEach((r, j) => [...r].forEach((c, i) => { if (c === "#") g.fillRect(x + i * k, y + j * k, k, k); }));
+}
+
+function sprite(name, x, y, k = 2) {
+  const rows = OBJ[name], x0 = Math.round(x - rows[0].length * k / 2), y0 = Math.round(y - rows.length * k / 2);
+  rows.forEach((r, j) => [...r].forEach((c, i) => { if (c !== ".") { g.fillStyle = OBJ_PAL[c]; g.fillRect(x0 + i * k, y0 + j * k, k, k); } }));
+}
+function text(str, x, y, color = "#efeaff", align = "left", size = 9) {
+  g.font = `bold ${size}px ui-monospace, Menlo, monospace`; g.textAlign = align; g.textBaseline = "top";
+  g.fillStyle = color; g.fillText(str, x, y);
+}
+function box(x, y, w, h, fill, edge) { g.fillStyle = edge; g.fillRect(x, y, w, h); g.fillStyle = fill; g.fillRect(x + 1, y + 1, w - 2, h - 2); }
+
+const hourNow = () => { if (window.testHour != null) return window.testHour; const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+const nightAmt = h => h < 6.5 || h >= 19 ? 1 : h < 8 ? (8 - h) / 1.5 : h < 17 ? 0 : (h - 17) / 2;
+const SKY_KEYS = [[0, 0], [6.5, 0], [7.5, 1], [8.5, 2], [16.5, 2], [17.75, 1], [19, 0], [24, 0]];
+function skyAt(h, r, g, b) {
+  const col = [[20, 26, 58], [240, 150, 110], [r, g, b]];
+  let i = 0; while (i < SKY_KEYS.length - 2 && h >= SKY_KEYS[i + 1][0]) i++;
+  const [h0, a] = SKY_KEYS[i], [h1, c] = SKY_KEYS[i + 1], u = clamp((h - h0) / (h1 - h0), 0, 1);
+  return `rgb(${col[a].map((v, k) => Math.round(v + (col[c][k] - v) * u)).join(",")})`;
+}
+
+const ROOM_NAMES = ["Salon", "Cuisine", "Chambre d'Ondine", "Jardin", "Chambre de maman", "Cave", "Toit"];
+if (ME && !Companions.intact(ME)) { const of = n => (/^[aeiouyhéèAEIOUYHÉÈ]/.test(n) ? "d'" : "de ") + n, f = ME.character.figs; ROOM_NAMES[2] = "Chambre " + of(f[1].name || "petit"); ROOM_NAMES[4] = "Chambre " + of(f[0].name || "grand"); }
+const ROOM_PRICE = [0, 500, 1200, 2500, 4000, 7000, 12000];
+const ROOMS_READY = 7;
+const day = { idle: 0, care: 0, claude: 0, games: 0, breath: 0, acc: 0, sleep: 0 };
+const owns = r => Pet.s.rooms.includes(r);
+function earn(n) { Pet.s.embers += n; fx.push({ c: "+", n, x: 262, y: 22, t: 1.6 }); }
+{
+  const wrap = (name, after) => { const f = Pet[name]; Pet[name] = function (...a) { const was = this.s.claude, r = f.apply(this, a); after(a[0], was); return r; }; };
+  wrap("touched", () => { if (day.care < 60) { day.care += 3; earn(3); } });
+  wrap("played", score => { if (day.games < 3) { day.games++; earn(clamp(5 + score * 2, 5, 20)); } });
+  wrap("breathed", () => { if (day.breath < 2) { day.breath++; earn(15); } });
+  wrap("claudeEvent", (state, was) => { if (state === "none" && was === "working" && day.claude < 120) { day.claude += 8; earn(8); } });
+}
+let slide = 0, slideDir = 0, slideTo = -1, roomT = rnd(240, 600);
+const canRoam = () => !visit && !menu && !game && !Pet.busy() && Pet.s.act !== "sleep" && couch === 0 && !wake && !slideDir && Pet.s.powered;
+const myRooms = () => Pet.s.rooms.filter(r => r < ROOMS_READY).sort((a, b) => a - b);
+function goRoom(r, dir) { if (r === Pet.s.room || !owns(r) || slideDir) return; slideTo = r; slideDir = dir || (r > Pet.s.room ? 1 : -1); }
+function updateRooms(dt) {
+  const s = Pet.s;
+  if (s.act === "sleep") day.sleep += dt * speed; else { if (day.sleep > 3600) Object.assign(day, { idle: 0, care: 0, claude: 0, games: 0, breath: 0 }); day.sleep = 0; }
+  if (s.powered && s.act !== "sleep" && (day.acc += dt) >= 60) { day.acc -= 60; if (day.idle < 240) { day.idle++; earn(1); } }
+  if (s.room && !slideDir && (s.lightsOff || s.act === "sleep" || couch > 0)) s.room = 0;
+  if (slideDir) {
+    slide += slideDir * dt * 340;
+    if (slideTo >= 0 && Math.abs(slide) > 230) { s.room = slideTo; slideTo = -1; slide = -slideDir * 230; }
+    else if (slideTo < 0 && slide * slideDir >= 0) { slide = 0; slideDir = 0; }
+    return;
+  }
+  if (canRoam() && (roomT -= dt) <= 0) {
+    roomT = rnd(240, 600);
+    const others = myRooms().filter(r => r !== s.room);
+    if (others.length) goRoom(s.sat < 35 && owns(1) && s.room !== 1 ? 1 : pick(others));
+  }
+}
+function roomArrow(dir) { const r = myRooms(), i = r.indexOf(Pet.s.room); goRoom(r[(i + dir + r.length) % r.length], dir); }
+function shopTap(p) {
+  const s = Pet.s, i = Math.floor((p.y - 48) / 22) + 1;
+  menu = null;
+  if (p.x < 36 || p.x > 284 || i < 1 || i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
+  s.embers -= ROOM_PRICE[i]; s.rooms.push(i);
+  Pet.do("happy", 2.4, "Une nouvelle pièce !"); goRoom(i);
+}
+function drawShop() {
+  const s = Pet.s;
+  box(30, 24, 260, 176, "#1c1a26", "#a884ef");
+  text("Boutique", 44, 32, "#ffe066", "left", 11);
+  bitmap(ICONS.ember, 222, 33, "#ffb057"); text(String(s.embers), 234, 33, "#ffb057");
+  for (let i = 1; i < ROOM_NAMES.length; i++) {
+    const y = 48 + (i - 1) * 22, has = owns(i), ready = i < ROOMS_READY, ok = ready && !has && s.embers >= ROOM_PRICE[i];
+    box(36, y, 248, 20, ok ? "#3a3450" : "#262233", ok ? "#ffe066" : "#3a3450");
+    text(ROOM_NAMES[i], 44, y + 6, has || ok ? "#efeaff" : "#8f88ab");
+    text(has ? "acquise" : ready ? String(ROOM_PRICE[i]) : `${ROOM_PRICE[i]} · bientôt`, 276, y + 6, has ? "#7be08a" : ok ? "#ffe066" : "#8f88ab", "right");
+  }
+  text("(touchez une pièce, ou ailleurs pour fermer)", 160, 186, "#544c73", "center", 8);
+}
+
+const fam = { marine: load1("family/marine.png"), ondine: load1("family/ondine.png"), iansa: {} };
+for (const a of ["baby", "young", "adult", "elder"]) fam.iansa[a] = load1(`family/iansa_${a}.png`);
+
+if (ME && !Companions.intact(ME)) Character.apply(img, fam, ME.character);
+const LEFT = 56, RIGHT = 264, OUT_L = -60, OUT_R = 380, MARINE = 0, ONDINE = 1;
+const P = { STAND: 0, BLINK: 1, WALK_A: 2, WALK_B: 3, WAVE: 4, CHEER: 5, M_READ_A: 6, M_READ_B: 7, M_PET: 10, O_LAUGH_A: 6, O_LAUGH_B: 7, O_DANCE_A: 8, O_DANCE_B: 9, O_DANCE_C: 10, O_PET: 13 };
+const IAN_ROW = { idle: 0, runR: 1, runL: 2, attention: 3, happy: 4, look: 5, sleep: 6, purr: 7, groom: 7 };
+let visit = null;
+
+const COUCH_X = 96, COUCH_UP = 32;
+let couch = 0, couchUp = false, couchDir = 0, wake = 0, wakeT = 0;
+
+const couchLift = () => { const u = (couch - 0.6) / 0.4; return u <= 0 ? 0 : COUCH_UP * u + 16 * Math.sin(Math.PI * u); };
+const couchAct = () => slideDir ? (slideDir > 0 ? "runR" : "runL") : wake === 1 ? "yawn" : wake === 3 ? "stretch" : couch > 0 && couch < 1 ? (couchDir > 0 ? "runR" : "runL") : null;
+function updateCouch(dt) {
+  const s = Pet.s, on = s.act === "sleep" && s.lightsOff && !visit && !game && s.powered;
+  if (on) { couchUp = true; wake = 0; }
+  else if (couchUp) { couchUp = false; if (couch > 0.8 && !Pet.busy()) { wake = 1; wakeT = 1.7; } }
+  if (wake === 1) { Pet.say("*bâille*", 0.3); if ((wakeT -= dt) <= 0) wake = 2; }
+  else if (wake === 2) { if (couch === 0) { wake = 3; wakeT = 1.7; animT = 0; } }
+  else if (wake === 3) { Pet.say("*s'étire*", 0.3); if ((wakeT -= dt) <= 0) wake = 0; }
+  const target = on || wake === 1 ? 1 : 0;
+  if (target !== couch) couchDir = target > couch ? 1 : -1;
+  if (target > couch) couch = Math.min(1, couch + dt / 1.3);
+  else if (target < couch) couch = Math.max(0, couch - dt / 1.1);
+}
+function startVisit(kind) {
+  if (visit || game || Pet.busy() || !Pet.s.powered || Pet.s.act === "sleep" || couch > 0 || wake) return false;
+  menu = null;
+  const actor = () => ({ on: false, x: 0, pose: 0, flip: false, text: "", textT: 0 });
+  visit = { kind, t: 0, prev: 0, cat: "look", who: [actor(), actor()], ian: { on: false, x: 0, act: "idle", text: "", textT: 0 }, notes: 0 };
+  return true;
+}
+const V = {
+  at: T => visit.prev < T && visit.t >= T,
+  pose(w, p, flip = false) { visit.who[w].pose = p; visit.who[w].flip = flip; },
+  speak(w, text, d = 3.2) { visit.who[w].text = named(text); visit.who[w].textT = d; },
+  walk(w, x0, x1, t0, t1) {
+    const a = visit.who[w], t = visit.t;
+    if (t < t0) return false;
+    a.on = true;
+    if (t >= t1) { a.x = x1; return false; }
+    a.x = x0 + (x1 - x0) * (t - t0) / (t1 - t0); a.flip = x1 < x0; a.pose = Math.floor(t * 6) % 2 ? P.WALK_A : P.WALK_B;
+    return true;
+  },
+  stand: () => visit.t % 3.7 < 0.18 ? P.BLINK : P.STAND,
+  laugh: () => Math.floor(visit.t * 5) % 2 ? P.O_LAUGH_A : P.O_LAUGH_B,
+  dance: () => [P.O_DANCE_A, P.O_DANCE_C, P.O_DANCE_B, P.O_DANCE_C][Math.floor(visit.t * 3) % 4],
+  reading: () => visit.t % 4.5 < 0.6 ? P.M_READ_B : P.M_READ_A,
+  cat(a) { visit.cat = a; },
+  ian(a) { visit.ian.act = a; },
+  ianSay(text, d = 3) { visit.ian.text = text; visit.ian.textT = d; },
+  ianWalk(x0, x1, t0, t1) {
+    const I = visit.ian, t = visit.t;
+    if (t < t0) return false;
+    I.on = true;
+    if (t >= t1) { I.x = x1; return false; }
+    I.x = x0 + (x1 - x0) * (t - t0) / (t1 - t0); I.act = x1 < x0 ? "runL" : "runR";
+    return true;
+  },
+};
+
+const VISITS = {
+  "Ondine dit bonjour"(t) {
+    if (V.walk(ONDINE, OUT_L, LEFT + 14, 0, 1.6)) {} else if (t < 4) V.pose(ONDINE, P.WAVE); else if (t < 6.5) V.pose(ONDINE, V.laugh()); else V.walk(ONDINE, LEFT + 14, OUT_L, 6.5, 8.5);
+    if (V.at(1.6)) { V.speak(ONDINE, pick(["Coucou Ilun !", "Iluuun ! C'est moi !", "Bonjour mon chat !"])); V.cat("attention"); }
+    if (V.at(4)) { V.speak(ONDINE, "Hi hi hi !", 2); V.cat("happy"); }
+    return [9, true];
+  },
+  "Marine le caresse"(t) {
+    if (V.walk(MARINE, OUT_R, RIGHT - 46, 0, 2.2)) {} else if (t < 8.5) V.pose(MARINE, P.M_PET, true); else if (t < 10) V.pose(MARINE, P.WAVE, true); else V.walk(MARINE, RIGHT - 46, OUT_R, 10, 12.2);
+    if (V.at(2.2)) { V.speak(MARINE, pick(["Bonjour mon chat.", "Viens là, toi.", "Mon beau dragon."])); V.cat("purr"); }
+    if (V.at(5.8)) V.speak(MARINE, pick(["Tu es le plus beau.", "Doux comme un nuage.", "Tu veilles bien sur lui ?"]));
+    if (V.at(8.5)) V.cat("attention");
+    return [12.5, true];
+  },
+  "Ondine lui court après"(t) {
+    const O = visit.who[ONDINE];
+    if (V.walk(ONDINE, OUT_L, LEFT, 0, 1.5)) {}
+    else if (t < 9) {
+      const ph = (t - 1.5) * 1.5;
+      Pet.s.x = 56 * Math.sin(ph); V.cat(Math.cos(ph) > 0 ? "runR" : "runL");
+      O.x = 160 + 118 * Math.sin(ph - 1.1); O.flip = Math.cos(ph - 1.1) < 0; O.pose = Math.floor(t * 7) % 2 ? P.WALK_A : P.WALK_B;
+    } else if (t < 11.3) V.pose(ONDINE, V.laugh());
+    else { if (V.at(11.3)) visit.from = O.x; V.walk(ONDINE, visit.from, OUT_L, 11.3, 13.2); }
+    if (V.at(1.5)) V.speak(ONDINE, pick(["Attrape-moi !", "Je vais t'attraper !", "Cours, Ilun, cours !"]));
+    if (V.at(9)) { V.cat("happy"); V.speak(ONDINE, pick(["Encore ! Encore !", "T'es trop rapide !"])); }
+    return [13.5, t < 1.5 || t > 9];
+  },
+  "Ondine danse"(t) {
+    if (V.walk(ONDINE, OUT_L, LEFT + 10, 0, 1.5)) {} else if (t < 10) V.pose(ONDINE, V.dance(), Math.floor(t * 0.75) % 2 === 1); else if (t < 11.6) V.pose(ONDINE, P.CHEER); else V.walk(ONDINE, LEFT + 10, OUT_L, 11.6, 13.6);
+    if (V.at(1.5)) { V.speak(ONDINE, pick(["Regarde, je danse !", "On danse, Ilun ?"])); visit.notes = 8.5; }
+    if (V.at(3)) V.cat("happy");
+    if (V.at(10)) { V.speak(ONDINE, "Tadaaa !", 2); V.cat("attention"); }
+    return [14, true];
+  },
+  "Marine lit près de lui"(t) {
+    if (V.walk(MARINE, OUT_L, LEFT + 6, 0, 2.2)) {} else if (t < 26) V.pose(MARINE, V.reading()); else V.walk(MARINE, LEFT + 6, OUT_L, 26.5, 29);
+    if (V.at(2.2)) { V.speak(MARINE, pick(["Un petit chapitre…", "Je lis un peu près de toi."])); V.cat("look"); }
+    if (V.at(9)) V.cat("purr");
+    if (V.at(15)) V.speak(MARINE, pick(["Écoute ça, Ilun…", "Mmh, joli passage.", "Tu aimerais cette histoire."]));
+    if (V.at(26)) { V.pose(MARINE, P.WAVE); V.cat("attention"); }
+    return [30, true];
+  },
+  _clean(t) {
+    const spot = visit.spot, fromL = spot < 190, out = fromL ? OUT_L : OUT_R, stop = spot + (fromL ? -40 : 40), M = visit.who[MARINE];
+    if (V.walk(MARINE, out, stop, 0, 2)) {}
+    else if (t < 7.5) { V.pose(MARINE, P.M_PET, !fromL); M.x = stop + Math.sin(t * 9) * 4; visit.broom = spot + Math.sin(t * 9) * 9; }
+    else if (t < 9.5) { V.pose(MARINE, P.WAVE, !fromL); visit.broom = null; }
+    else V.walk(MARINE, stop, out, 9.5, 11.7);
+    if (V.at(2)) { V.speak(MARINE, pick(["Ilun… encore tes flammes !", "Allez, un coup de balai."])); V.cat("look"); }
+    if (V.at(7.5)) { Pet.s.marks = []; V.speak(MARINE, pick(["Voilà, tout propre.", "Petit dragon, va."])); V.cat("attention"); }
+    return [12, true];
+  },
+  "Iansa passe"(t) {
+    if (V.ianWalk(OUT_R, 236, 0, 2)) {} else if (t >= 9) V.ianWalk(236, OUT_R, 9, 11.5);
+    if (V.at(2)) { V.ian("attention"); V.ianSay(pick(["Mrrp.", "Salut, grand frère.", "C'est moi !"])); V.cat("attention"); }
+    if (V.at(4.5)) { V.ian("purr"); V.cat("purr"); }
+    if (V.at(7.5)) { V.ian("happy"); V.cat("happy"); }
+    return [12, -56];
+  },
+  "Sieste avec Iansa"(t) {
+    if (V.ianWalk(OUT_L, 84, 0, 2.2)) {} else if (t >= 47) V.ianWalk(84, OUT_L, 48, 50.5);
+    if (V.at(2.2)) { V.ian("groom"); V.ianSay(pick(["Pousse-toi un peu.", "Je m'installe."])); V.cat("look"); }
+    if (V.at(6)) { V.ian("sleep"); V.cat("purr"); }
+    if (V.at(44)) { V.ian("attention"); V.ianSay("Mmh… bien dormi.", 2.5); V.cat("happy"); }
+    return [52, 56];
+  },
+  "Course avec Iansa"(t) {
+    const I = visit.ian;
+    if (V.ianWalk(OUT_L, 60, 0, 1.8)) {}
+    else if (t < 9.5) {
+      const ph = (t - 1.8) * 1.7;
+      Pet.s.x = 70 * Math.sin(ph); V.cat(Math.cos(ph) > 0 ? "runR" : "runL");
+      I.x = 160 + 130 * Math.sin(ph - 1.3); I.act = Math.cos(ph - 1.3) > 0 ? "runR" : "runL";
+    } else if (t >= 12) { if (V.at(12)) visit.from = I.x; V.ianWalk(visit.from, OUT_R, 12, 13.8); }
+    if (V.at(1.8)) V.ianSay(pick(["Chat !", "Tu ne m'auras pas !", "Plus vite que le vent !"]), 2.4);
+    if (V.at(9.5)) { V.ian("happy"); V.cat("happy"); V.ianSay(pick(["Gagné !", "Encore ?"]), 2.2); }
+    return [14, t < 1.8 ? 40 : t > 9.5 ? -56 : false];
+  },
+  "Toilette avec Iansa"(t) {
+    if (V.ianWalk(OUT_R, 236, 0, 2)) {} else if (t >= 16) V.ianWalk(236, OUT_R, 16.5, 19);
+    if (V.at(2)) { V.ian("groom"); V.cat("groom"); V.ianSay(pick(["Un brin de toilette.", "Tu as une mèche, là."])); }
+    if (V.at(11)) { V.ian("purr"); V.cat("purr"); }
+    return [20, -56];
+  },
+};
+function updateVisit(dt) {
+  if (!visit) return;
+  if (Pet.busy()) { visit = null; return; }
+  visit.prev = visit.t; visit.t += dt;
+  Pet.s.bubble = "";
+  for (const a of [...visit.who, visit.ian]) if (a.textT > 0) a.textT -= dt;
+  if (visit.notes > 0) visit.notes -= dt;
+  const [end, center] = VISITS[visit.kind](visit.t);
+  if (center !== false) Pet.s.x += ((center === true ? 0 : center) - Pet.s.x) * Math.min(1, dt * 3);
+  if (visit.t >= end) { visit = null; Pet.s.x = clamp(Pet.s.x, -56, 56); }
+}
+function bubbleAt(str, cx, by) {
+  g.font = "bold 9px ui-monospace, Menlo, monospace";
+  const w = Math.ceil(g.measureText(str).width) + 12, bx = clamp(cx - w / 2, 4, 316 - w);
+  box(bx, by, w, 17, "#efeaff", "#544c73"); text(str, bx + 6, by + 4, "#1c1a26");
+}
+function flipped(image, sx, sy, sw, sh, dx, dy, dw, dh, flip) {
+  if (!flip) return g.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh);
+  g.save(); g.translate(dx + dw, dy); g.scale(-1, 1); g.drawImage(image, sx, sy, sw, sh, 0, 0, dw, dh); g.restore();
+}
+function drawVisit() {
+  const I = visit.ian, [M, O] = visit.who;
+  if (I.on) {
+    const a = ANIM[I.act] || ANIM.idle, col = Math.floor((visit.t * 1000 % a[3]) / a[3] * a[2]);
+    g.drawImage(fam.iansa[Pet.stage()], col * 64, IAN_ROW[I.act] * 69, 64, 69, Math.round(I.x) - 96, FLOOR - 206, 192, 207);
+    if (I.act === "sleep") text("z", I.x + 34 + Math.sin(visit.t * 2) * 3, 150 - (visit.t * 8) % 20, "#b7a6ff");
+    if (I.textT > 0) bubbleAt(I.text, I.x, 74);
+  }
+  if (M.on) flipped(fam.marine, M.pose * 96, 0, 96, 108, Math.round(M.x) - 96, FLOOR - 215, 192, 216, M.flip);
+  if (O.on) flipped(fam.ondine, O.pose * 96, 0, 96, 108, Math.round(O.x) - 96, FLOOR - 215, 192, 216, O.flip);
+  if (visit.broom != null) {
+    const hx = M.x + (M.flip ? -48 : 48), hy = 108, bx = visit.broom, by = FLOOR - 10;
+    g.fillStyle = "#96683e"; for (let q = 0; q <= 10; q++) g.fillRect(Math.round(hx + (bx - hx) * q / 10) - 1, Math.round(hy + (by - hy) * q / 10), 3, 9);
+    g.fillStyle = "#e8c860"; g.fillRect(bx - 8, by, 16, 7); g.fillStyle = "#b8943a"; for (let q = 0; q < 4; q++) g.fillRect(bx - 7 + q * 4, by + 3, 1, 4);
+  }
+  if (visit.notes > 0) for (let i = 0; i < 3; i++) text("♪", 206 + i * 16 + Math.sin(visit.t * 3 + i) * 4, 112 - (visit.t * 22 + i * 23) % 64, ["#ffe066", "#ff9ec4", "#7ec8ff"][i], "left", 12);
+  g.font = "bold 9px ui-monospace, Menlo, monospace";
+  if (M.on && M.textT > 0) bubbleAt(M.text, M.x + (M.x < 160 ? 1 : -1) * (g.measureText(M.text).width / 2 + 54), 22);
+  if (O.on && O.textT > 0) bubbleAt(O.text, O.x, 46);
+}
+
+function draw(now) {
+  const s = Pet.s, night = s.lightsOff, room = s.room || 0, dim = night ? 1 : 0.62 * nightAmt(hourNow()), catX = 64 + Math.round(s.x + couch * (COUCH_X - s.x) + slide), catY = FLOOR - FH + 2 - Math.round(couchLift()), stage = Pet.stage();
+
+  const DECORS = draw.decors || (draw.decors = Decor.rooms(DECOR_CHOICES));
+  Decor.paint(g, DECORS[room] || DECORS[0], dim, night, (r, gr, b) => skyAt(night ? 0 : hourNow(), r, gr, b));
+  for (const m of s.marks) { g.fillStyle = "#3a2a26"; g.fillRect(64 + m.x + 40, FLOOR - 8, 22, 4); g.fillRect(64 + m.x + 44, FLOOR - 10, 14, 8); }
+
+  if (!s.powered) {
+    g.fillStyle = "#000"; g.fillRect(0, 0, 320, 240);
+    return text("(débranché : le temps s'arrête)", 160, 114, "#544c73", "center");
+  }
+
+  let act = s.act;
+  if (game) act = game.anim || "gaze";
+  else if (visit && !Pet.busy()) act = visit.cat;
+  else if (couchAct()) act = couchAct();
+  if (act !== lastAct) { lastAct = act; animT = 0; }
+  let sheet = "b", row = 0, col = 0;
+  if (act === "gaze" || (act === "idle" && pointer && !menu && !game)) {
+    const tx = game ? game.gx : pointer.x, ty = game ? game.gy : pointer.y;
+    const k = (Math.round(Math.atan2(tx - (catX + 96), -(ty - 120)) / (Math.PI / 8)) + 16) % 16;
+    row = 9 + (k >> 3); col = k & 7;
+  } else {
+    const a = ANIM[act] || ANIM.idle; sheet = a[0]; row = a[1];
+    col = (a[4] || 0) + Math.floor((animT % a[3]) / a[3] * a[2]);
+  }
+  if (act === "ashes") {
+    const ax = catX + 96;
+    [[44, 6, "#3a3644"], [34, 11, "#4a4656"], [22, 16, "#5a5668"], [10, 20, "#6c687a"]].forEach(([w, h, c]) => { g.fillStyle = c; g.fillRect(ax - w, FLOOR - 2 - h, w * 2, h); });
+    for (let i = 0; i < 5; i++) { g.fillStyle = Math.floor(now / 200 + i) % 3 ? "#ff7a1a" : "#ffe066"; g.fillRect(ax - 30 + i * 14 + (i % 2) * 3, FLOOR - 7 - (i * 5) % 11, 3, 3); }
+    for (let i = 0; i < 4; i++) { const k = (now / 2200 + i / 4) % 1; g.fillStyle = k < 0.5 ? "#8a86a0" : "#5a5668"; g.fillRect(ax - 12 + i * 8 + Math.sin(k * 6 + i) * 7, FLOOR - 26 - k * 70, 6 - k * 3, 6 - k * 3); }
+  } else g.drawImage(img[stage][sheet], col * FW, row * FH, FW, FH, catX, catY, FW, FH);
+  if (act === "burn") for (let i = 0; i < 14; i++) {
+    const k = (now / 500 + i * 0.37) % 1, fx0 = catX + 40 + (i * 53) % 112;
+    g.fillStyle = k < 0.4 ? "#ffe066" : k < 0.75 ? "#ff7a1a" : "#e8412e"; g.fillRect(fx0 + Math.sin(k * 7 + i) * 4, FLOOR - 4 - k * (60 + animT / 30), 8 - k * 5, 10 - k * 5);
+  }
+  if (s.cle < 30 && !Pet.busy()) for (let i = 0; i < 4; i++) { g.fillStyle = "#8a7a52"; g.fillRect(catX + 52 + i * 26 + Math.sin(now / 300 + i) * 4, 150 + Math.cos(now / 250 + i * 2) * 5, 3, 3); }
+
+  const mx = catX + 96, my = 136 + (stage === "baby" ? 16 : stage === "young" ? 6 : 0);
+  if (act === "fire" && (!game || game.type === "simon")) {
+    const n = stage === "baby" ? 1 : stage === "young" ? 2 + Math.floor(now / 80) % 2 : 3 + Math.floor(now / 80) % 3;
+    for (let i = 0; i < n; i++) { g.fillStyle = i < 2 ? "#ffe066" : "#ff7a1a"; g.fillRect(mx - 6 + i * 3 + 14, my - 3 - i, 9 + i * 7, 9 + i * 2); }
+    g.fillStyle = "#fff3b0"; g.fillRect(mx + 10, my, 12, 4);
+  }
+  if (act === "eat" && animT < 1800 && s.food) sprite(s.food, mx, my + 10, animT < 900 ? 3 : 2);
+  if (act === "sleep" && Math.random() < 0.02) fx.push({ c: "z", x: mx - 8, y: 112 - couchLift(), t: 2.5 });
+  if (act === "purr" && Math.random() < 0.06) fx.push({ c: "h", x: mx + rnd(-50, 50), y: 90, t: 1.6 });
+  for (const e of fx) {
+    if (e.c === "z") text("z", e.x + (2.5 - e.t) * 6, e.y - (2.5 - e.t) * 14, "#b8b0dc", "left", 8 + Math.round((2.5 - e.t) * 3));
+    else if (e.c === "+") text("+" + e.n, e.x, e.y + (1.6 - e.t) * 8, "#ffb057", "right");
+    else sprite("heart", e.x, e.y - (1.6 - e.t) * 26, 2);
+  }
+
+  if (game) {
+    const D = Games[game.type];
+    D.draw(game);
+    box(52, 16, 216, 34, "#1c1a26", "#544c73");
+    text(game.noScore ? D.name : `${D.name}   ${game.score}`, 160, 22, "#ffe066", "center");
+    if (!game.noTimer) { g.fillStyle = "#ffe066"; g.fillRect(60, 34, 200 * game.t / D.time, 2); }
+    if (game.label) text(game.label, 160, 38, "#efeaff", "center");
+  }
+
+  if (visit) drawVisit();
+
+  if (s.bubble && !menu && !game) {
+    g.font = "bold 9px ui-monospace, Menlo, monospace";
+    const w = Math.ceil(g.measureText(s.bubble).width) + 12, bx = clamp(catX + 96 - w / 2, 4, 316 - w), by = visit ? 52 : act === "sleep" || act === "yawn" ? 84 - Math.round(couchLift()) : 30;
+    box(bx, by, w, 17, "#efeaff", "#544c73"); g.fillStyle = "#efeaff"; g.fillRect(bx + w / 2 - 3, by + 16, 6, 3);
+    text(s.bubble, bx + 6, by + 4, "#1c1a26");
+  }
+
+  [["hunger", s.sat, "#ffb347"], ["ene", s.ene, "#ffe066"], ["moo", s.moo, "#ff8fb1"], ["cle", s.cle, "#7fc8e8"]].forEach(([k, v, c], i) => {
+    const x = 6 + i * 44, low = v < 25 && Math.floor(now / 400) % 2;
+    bitmap(ICONS[k], x, 6, low ? "#ffe066" : c);
+    for (let j = 0; j < 5; j++) { g.fillStyle = v > j * 20 + 4 ? (low ? "#ffe066" : c) : "#3a3450"; g.fillRect(x + 10 + j * 6, 7, 5, 5); }
+  });
+  if (s.sick && Math.floor(now / 500) % 2) bitmap(ICONS.care, 184, 6, "#7be08a");
+  bitmap(ICONS.ember, 204, 6, "#ffb057"); text(String(s.embers), 216, 6, "#ffb057");
+  { const d = new Date(); text(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"), 278, 6, "#8f88ab", "right"); }
+  for (let i = 0; i < 4; i++) { g.fillStyle = i < 3 ? "#efeaff" : "#544c73"; g.fillRect(282 + 3 * i, 13 - 2 * i, 2, 2 + 2 * i); }
+  box(296, 4, 18, 13, "#3a3450", "#544c73"); text("i", 305, 6, "#efeaff", "center");
+
+  g.fillStyle = "#1c1a26"; g.fillRect(0, BAR, 320, 32);
+  if (game && game.type === "simon") {
+    MOVES.forEach(([label], i) => {
+      const lit = game.phase === "show" && game.cur === i && game.pt > 0.2;
+      box(2 + i * 79.5, BAR + 3, 77, 26, lit ? "#ffb347" : game.phase === "input" ? "#3a3450" : "#262233", "#544c73");
+      text(label, 2 + i * 79.5 + 38, BAR + 11, lit ? "#1c1a26" : "#efeaff", "center");
+    });
+  } else if (game) {
+    text(Games[game.type].hint, 160, BAR + 11, "#a79fc6", "center");
+  } else BUTTONS.forEach(([label, id], i) => {
+    const on = (id === "lights" && s.lightsOff) || id === menu || (id === "play" && menu === "games");
+    box(2 + i * 63.5, BAR + 3, 61.5, 26, on ? "#7a45d6" : "#3a3450", "#544c73");
+    text(label, 2 + i * 63.5 + 31, BAR + 11, "#efeaff", "center");
+  });
+  if (canClean()) { box(BROOM.x, BROOM.y, BROOM.w, BROOM.h, "#3a3450", "#ffe066"); bitmap(ICONS.broom, BROOM.x + 6, BROOM.y + 5, "#ffe066", 2); }
+  if (canScold()) {
+    const dy = Math.round(Math.sin(now / 140) * 2);
+    box(TSSS.x, TSSS.y + dy, TSSS.w, TSSS.h, "#ff7a1a", "#ffe066");
+    text("Tsss !!", TSSS.x + TSSS.w / 2, TSSS.y + dy + 8, "#1c1a26", "center");
+  }
+
+  if (menu === "food") {
+    box(40, 148, 240, 54, "#1c1a26", "#a884ef");
+    Object.entries(FOODS).forEach(([id, f], i) => {
+      box(48 + i * 76, 156, 68, 38, "#3a3450", "#544c73");
+      sprite(id, 48 + i * 76 + 34, 167, 2);
+      text(f.name, 48 + i * 76 + 34, 178, "#efeaff", "center");
+    });
+  }
+  if (menu === "care") {
+    box(78, 148, 164, 54, "#1c1a26", "#a884ef");
+    CARES.forEach(([label, icon], i) => {
+      box(86 + i * 76, 156, 68, 38, "#3a3450", "#544c73");
+      sprite(icon, 86 + i * 76 + 34, 167, 2);
+      text(label, 86 + i * 76 + 34, 178, "#efeaff", "center");
+    });
+  }
+  if (menu === "games") {
+    box(40, 112, 240, 90, "#1c1a26", "#a884ef");
+    Object.values(Games).forEach((D, i) => {
+      box(46 + (i % 2) * 116, 118 + (i >> 1) * 40, 112, 36, "#3a3450", "#544c73");
+      text(D.name, 46 + (i % 2) * 116 + 56, 131 + (i >> 1) * 40, "#efeaff", "center");
+    });
+  }
+  if (menu === "info") {
+    box(30, 24, 260, 176, "#1c1a26", "#a884ef");
+    text(NAME, 160, 34, "#ffe066", "center", 11);
+    text(`${AGE_NAMES[stage]}, ${(s.age / 86400).toFixed(1)} j d'éveil` + (s.life > 1 ? ` · ${s.life}e vie` : ""), 44, 56);
+    text(s.sick ? `Un ${AILMENTS[s.sick].name} : une tisane ?` : "En pleine forme", 44, 69, s.sick ? "#7be08a" : "#a79fc6");
+    text("Caractère :", 44, 86, "#a79fc6");
+    Pet.describe().forEach((w, i) => text("· " + w, 52 + (i % 2) * 118, 99 + (i >> 1) * 13));
+    [["Attachement", s.bond, "#ff8fb1"], ["Éducation", s.disc, "#7fc8e8"]].forEach(([l, v, c], i) => {
+      text(l, 44, 146 + i * 18, "#a79fc6"); g.fillStyle = "#3a3450"; g.fillRect(130, 147 + i * 18, 140, 8); g.fillStyle = c; g.fillRect(130, 147 + i * 18, 1.4 * v, 8);
+    });
+    text("(touchez pour fermer)", 112, 184, "#544c73", "center");
+    box(196, 178, 86, 18, "#3a3450", "#ffe066"); text("Boutique", 239, 183, "#ffe066", "center");
+  }
+  if (menu === "shop") drawShop();
+  if (canRoam() && myRooms().length > 1) {
+    box(2, 86, 14, 26, "#3a3450", "#544c73"); text("<", 9, 94, "#efeaff", "center");
+    box(304, 86, 14, 26, "#3a3450", "#544c73"); text(">", 311, 94, "#efeaff", "center");
+  }
+}
+
+function frame(now) {
+  const dt = Math.min(1, (now - t0) / 1000); t0 = now;
+  const s = Pet.s;
+  if (game && s.powered) {
+    const D = Games[game.type];
+    if (!game.noTimer) game.t -= dt;
+    D.update(game, dt);
+    if (game.t <= 0) { const G = game; game = null; s.x = clamp(s.x, -56, 56); if (D.end) D.end(G); else Pet.played(D.result(G)); }
+  } else {
+    Pet.tick(dt, speed);
+    updateVisit(dt);
+    updateCouch(dt);
+    updateRooms(dt);
+    if (s.next && s.actT <= 0.05) { Pet.do(s.next, 1.6, "Fwoosh !"); s.next = null; }
+  }
+  animT += dt * 1000;
+  fx = fx.filter(e => (e.t -= dt) > 0);
+  draw(now); debug();
+  if (Math.floor(now / 2000) !== Math.floor((now - dt * 1000) / 2000)) save();
+  requestAnimationFrame(frame);
+}
+
+const pos = e => ({ x: e.offsetX * 320 / cv.clientWidth, y: e.offsetY * 240 / cv.clientHeight });
+const onCat = p => { const cx = 64 + Pet.s.x + couch * (COUCH_X - Pet.s.x) + 96; return Math.abs(p.x - cx) < 60 && p.y > 50 && p.y < FLOOR; };
+cv.addEventListener("pointerdown", e => { pointer = pos(e); pointer.down = true; pointer.sx = pointer.x; pointer.sy = pointer.y; drag = 0; });
+cv.addEventListener("pointermove", e => {
+  const p = pos(e), was = pointer; pointer = Object.assign(p, was ? { down: was.down, sx: was.sx, sy: was.sy } : {});
+  if (was && was.down && onCat(p) && !menu && !game && !Pet.busy()) {
+    drag += Math.hypot(p.x - was.x, p.y - was.y);
+    if (drag > 45) { drag = 0; Pet.pet(); }
+  }
+});
+cv.addEventListener("pointerleave", () => { pointer = null; });
+cv.addEventListener("pointerup", e => {
+  const p = pos(e), moved = pointer ? Math.hypot(p.x - pointer.sx, p.y - pointer.sy) : 0;
+  if (pointer) pointer.down = false;
+  if (!Pet.s.powered || (moved > 8 && !game)) return;
+  if (menu === "info") { menu = p.x >= 192 && p.x < 288 && p.y >= 174 && p.y < 200 ? "shop" : null; return; }
+  if (menu === "shop") return shopTap(p);
+  if (Pet.busy() && !game) { menu = null; if (Pet.s.act === "ashes") Pet.s.actT = Math.min(Pet.s.actT, 0.8); return; }
+  if (game) { Games[game.type].tap(game, p); return; }
+  if (menu === "games") {
+    const c = Math.floor((p.x - 46) / 116), r = Math.floor((p.y - 118) / 40);
+    menu = null;
+    if (c >= 0 && c < 2 && r >= 0 && r < 2) { const id = Object.keys(Games)[r * 2 + c]; game = Object.assign({ type: id, score: 0 }, Games[id].start()); Pet.s.bubble = ""; }
+    return;
+  }
+  if (menu === "food") {
+    const i = Math.floor((p.x - 48) / 76);
+    if (p.y > 156 && p.y < 194 && i >= 0 && i < 3) Pet.feed(Object.keys(FOODS)[i]);
+    menu = null; return;
+  }
+  if (menu === "care") {
+    const i = Math.floor((p.x - 86) / 76);
+    if (p.y > 156 && p.y < 194 && i >= 0 && i < 2) Pet[CARES[i][2]]();
+    menu = null; return;
+  }
+  if (canRoam() && myRooms().length > 1 && p.y >= 78 && p.y < 120 && (p.x < 22 || p.x >= 298)) return roomArrow(p.x < 22 ? -1 : 1);
+  if (canClean() && p.x >= BROOM.x - 4 && p.x < BROOM.x + BROOM.w + 6 && p.y >= BROOM.y - 6 && p.y < BROOM.y + BROOM.h + 6) {
+    const m = Pet.s.marks[Pet.s.marks.length - 1];
+    if (startVisit("_clean")) visit.spot = 115 + m.x;
+    return;
+  }
+  if (canScold() && p.x >= TSSS.x && p.x < TSSS.x + TSSS.w && p.y >= TSSS.y - 4 && p.y < TSSS.y + TSSS.h + 4) return Pet.scold();
+  if (p.y >= BAR) {
+    const id = BUTTONS[clamp(Math.floor((p.x - 2) / 63.5), 0, 4)][1];
+    if (id === "food" || id === "care") menu = id;
+    else if (id === "play") { if (Pet.canPlay()) menu = "games"; }
+    else Pet[id]();
+    return;
+  }
+  if (p.x > 292 && p.y < 20) { menu = "info"; return; }
+  if (onCat(p)) Pet.poke();
+});
+
+const KEY = ME ? Companions.lifeKey(ME.id) : "chat-noir-dragon-v1";
+function save() { try { localStorage.setItem(KEY, JSON.stringify(Pet.s)); } catch (e) {} }
+const OLD_KEYS = { gourmand: "greedy", joueur: "playful", calin: "cuddly", tetu: "stubborn", froussard: "fearful", poisson: "fish", piment: "chili", brocoli: "broccoli", tisane: "tea",
+                   rien: "none", travaille: "working", attend: "waiting", erreur: "error", rhume: "cold", ventre: "tummy" };
+const TRAIT_LABELS = { greedy: "gourmand", playful: "joueur", cuddly: "câlin", stubborn: "têtu", fearful: "prudent" };
+function upgrade(d) {
+  const keys = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [OLD_KEYS[k] || k, v]));
+  d.traits = keys(d.traits); d.likes = keys(d.likes);
+  for (const k of ["claude", "sick", "food"]) if (OLD_KEYS[d[k]]) d[k] = OLD_KEYS[d[k]];
+}
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && d.v >= 1) { if (d.v < 3) upgrade(d); Pet.s = Object.assign(birth(), d, { v: 3, powered: true, bubble: "", next: null }); if (!Array.isArray(Pet.s.rooms)) Pet.s.rooms = [0]; Pet.s.seen = Pet.stage(); }
+  } catch (e) {}
+}
+function group(id, options, get, set) {
+  const el = document.getElementById(id);
+  const render = () => { el.innerHTML = ""; options.forEach(([label, v]) => { const b = document.createElement("button"); b.textContent = label; if (get() === v) b.className = "on"; b.onclick = () => { set(v); render(); }; el.appendChild(b); }); };
+  render();
+}
+const CLAUDE = [["Rien", "none"], ["Travaille", "working"], ["Attend", "waiting"], ["Erreur", "error"]];
+function debug() {
+  const s = Pet.s, f = v => String(Math.round(v)).padStart(3);
+  document.getElementById("dbg").textContent =
+    `${AGE_NAMES[Pet.stage()]} · ${(s.age / 3600).toFixed(1)} h d'éveil${s.sick ? " · " + AILMENTS[s.sick].name : ""}\n` +
+    `satiété ${f(s.sat)}   énergie ${f(s.ene)}\nhumeur  ${f(s.moo)}   propreté ${f(s.cle)}\nattachement ${f(s.bond)}   éducation ${f(s.disc)}\n` +
+    `fait : ${s.act}${s.deedT < 12 && s.deed ? "  (vient de faire : " + (s.deed === "bad" ? "une bêtise" : "quelque chose de bien") + ")" : ""}\n` +
+    Object.entries(s.traits).map(([k, v]) => `${TRAIT_LABELS[k]} ${v.toFixed(2)}`).join("  ") + "\n" +
+    "goûts : " + Object.entries(s.likes).map(([k, v]) => `${FOODS[k].name.toLowerCase()} ${v > 0.5 ? "adore" : v < -0.3 ? "boude" : "bof"}`).join(", ");
+}
+load();
+const VISIT_NAMES = Object.keys(VISITS).filter(n => n[0] !== "_");
+for (const name of ["Au hasard", ...VISIT_NAMES]) {
+  const b = document.createElement("button"); b.textContent = name;
+  b.onclick = () => { if (Pet.s.act === "sleep") Pet.do("attention", 2, "Hein ? Quoi ?"); startVisit(name === "Au hasard" ? pick(VISIT_NAMES) : name); };
+  document.getElementById("visits").appendChild(b);
+}
+group("speed", [["×1 (réel)", 1], ["×60", 60], ["×600", 600]], () => speed, v => { speed = v; });
+group("claude", CLAUDE, () => Pet.s.claude, v => Pet.claudeEvent(v));
+document.getElementById("power").onclick = e => { Pet.s.powered = !Pet.s.powered; e.target.textContent = Pet.s.powered ? "Branché" : "Débranché"; e.target.className = Pet.s.powered ? "on" : ""; };
+document.getElementById("embers").onclick = () => earn(500);
+document.getElementById("reset").onclick = () => { Pet.s = birth(); save(); group("claude", CLAUDE, () => Pet.s.claude, v => Pet.claudeEvent(v)); };
+Pet.do("attention", 2.6, pick(["Coucou ! Content de te voir.", "Bonjour ! Prêt pour aujourd'hui ?"]));
+window.Pet = Pet;
+document.title = NAME; document.getElementById("title").textContent = NAME + " : aperçu vivant";
+if (ME) document.getElementById("edit").href = "editor.html?c=" + ME.id;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

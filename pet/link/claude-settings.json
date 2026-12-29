@@ -1,0 +1,8 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "mkdir -p ~/.ilun && printf work > ~/.ilun/etat" }] }],
+    "PreToolUse": [{ "hooks": [{ "type": "command", "command": "mkdir -p ~/.ilun && printf work > ~/.ilun/etat" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "mkdir -p ~/.ilun && printf wait > ~/.ilun/etat" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "mkdir -p ~/.ilun && printf idle > ~/.ilun/etat" }] }]
+  }
+}
