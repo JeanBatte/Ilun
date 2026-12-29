@@ -626,21 +626,21 @@ const VISITS = {
     if (V.at(7.5)) { Pet.s.marks = []; V.speak(MARINE, pick(["Voilà, tout propre.", "Petit dragon, va."])); V.cat("attention"); }
     return [12, true];
   },
-  "Iansa passe"(t) {
+  "Iansã passe"(t) {
     if (V.ianWalk(OUT_R, 236, 0, 2)) {} else if (t >= 9) V.ianWalk(236, OUT_R, 9, 11.5);
     if (V.at(2)) { V.ian("attention"); V.ianSay(pick(["Mrrp.", "Salut, grand frère.", "C'est moi !"])); V.cat("attention"); }
     if (V.at(4.5)) { V.ian("purr"); V.cat("purr"); }
     if (V.at(7.5)) { V.ian("happy"); V.cat("happy"); }
     return [12, -56];
   },
-  "Sieste avec Iansa"(t) {
+  "Sieste avec Iansã"(t) {
     if (V.ianWalk(OUT_L, 84, 0, 2.2)) {} else if (t >= 47) V.ianWalk(84, OUT_L, 48, 50.5);
     if (V.at(2.2)) { V.ian("groom"); V.ianSay(pick(["Pousse-toi un peu.", "Je m'installe."])); V.cat("look"); }
     if (V.at(6)) { V.ian("sleep"); V.cat("purr"); }
     if (V.at(44)) { V.ian("attention"); V.ianSay("Mmh… bien dormi.", 2.5); V.cat("happy"); }
     return [52, 56];
   },
-  "Course avec Iansa"(t) {
+  "Course avec Iansã"(t) {
     const I = visit.ian;
     if (V.ianWalk(OUT_L, 60, 0, 1.8)) {}
     else if (t < 9.5) {
@@ -652,7 +652,7 @@ const VISITS = {
     if (V.at(9.5)) { V.ian("happy"); V.cat("happy"); V.ianSay(pick(["Gagné !", "Encore ?"]), 2.2); }
     return [14, t < 1.8 ? 40 : t > 9.5 ? -56 : false];
   },
-  "Toilette avec Iansa"(t) {
+  "Toilette avec Iansã"(t) {
     if (V.ianWalk(OUT_R, 236, 0, 2)) {} else if (t >= 16) V.ianWalk(236, OUT_R, 16.5, 19);
     if (V.at(2)) { V.ian("groom"); V.cat("groom"); V.ianSay(pick(["Un brin de toilette.", "Tu as une mèche, là."])); }
     if (V.at(11)) { V.ian("purr"); V.cat("purr"); }

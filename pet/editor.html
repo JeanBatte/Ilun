@@ -46,7 +46,7 @@
   <h1>Mode créateur</h1>
   <p class="hint">Son apparence, ses proches et sa maison. Tout s'enregistre au fur et à mesure.</p>
   <div class="row">
-    <button id="rand">Au hasard</button><button id="p-ilun">Modèle Ilun</button><button id="p-iansa">Modèle Iansa</button>
+    <button id="rand">Au hasard</button><button id="p-ilun">Modèle Ilun</button><button id="p-iansa">Modèle Iansã</button>
     <button class="go" id="try">Le voir vivre</button>
   </div>
   <div class="tabs" id="tabs"></div>
@@ -179,7 +179,7 @@ document.getElementById("rand").onclick = () => {
 };
 const preset = extra => { cfg = me.character = JSON.parse(JSON.stringify(Character.DEFAULT)); Object.assign(cfg, extra.name ? { name: extra.name } : {}); Object.assign(cfg.cat, extra.cat || {}); changed(); };
 document.getElementById("p-ilun").onclick = () => preset({});
-document.getElementById("p-iansa").onclick = () => preset({ name: "Iansa", cat: { fur: "#7c8294", eye: "#60e8d0", wing: "#4896ec", horn: "#e8eef8", mark: "bolt", markColor: "#ffe066" } });
+document.getElementById("p-iansa").onclick = () => preset({ name: "Iansã", cat: { fur: "#7c8294", eye: "#60e8d0", wing: "#4896ec", horn: "#e8eef8", mark: "bolt", markColor: "#ffe066" } });
 document.getElementById("try").onclick = () => { persist(); location.href = "simulator.html?c=" + me.id; };
 
 build(); refresh(); requestAnimationFrame(draw);

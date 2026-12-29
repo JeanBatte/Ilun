@@ -519,7 +519,7 @@ void updateVisit(float dt) {
       } else if (t < 13) pose(ONDINE, laugh());
       else walk(ONDINE, actors[ONDINE].x, OUT_L, 13, 15.5f);
       if (ianWalk(OUT_R, 250, 0.3f, 2)) {} else if (t >= 13) ianWalk(ian.x, OUT_R, 13, 15);
-      if (at(1.6f)) speak(ONDINE, PICK("Les chats ! Attendez-moi !", "Ilun ! Iansa ! On joue ?"));
+      if (at(1.6f)) speak(ONDINE, PICK("Les chats ! Attendez-moi !", "Ilun ! Iansã ! On joue ?"));
       if (at(10)) { catDo(A_HAPPY); ianDo(A_HAPPY); speak(ONDINE, PICK("Je vous aime, les chats !", "Vous courez trop vite !")); }
       break;
     }
@@ -527,7 +527,7 @@ void updateVisit(float dt) {
       end = 17; home = -60;
       if (ianWalk(OUT_R, 226, 0, 1.8f)) {} else if (t >= 13.5f) ianWalk(226, OUT_R, 14, 16.2f);
       if (walk(MARINE, OUT_R, 276, 1, 3.2f)) {} else if (t >= 3.2f && t < 13) pose(MARINE, t < 9 ? (uint8_t)M_PET : stand(), true); else walk(MARINE, 276, OUT_R, 13.2f, 15.5f);
-      if (at(3.3f)) { ianDo(A_PURR); speak(MARINE, PICK("Ma petite tempête.", "Bonjour, Iansa.")); catDo(A_LOOK); }
+      if (at(3.3f)) { ianDo(A_PURR); speak(MARINE, PICK("Ma petite tempête.", "Bonjour, Iansã.")); catDo(A_LOOK); }
       if (at(7)) { catDo(A_ATTENTION); pet.say(PICK("Et moi ?", "Moi aussi !"), 2.4f); }
       if (at(9)) { speak(MARINE, PICK("Mais oui, toi aussi !", "Pas de jaloux.")); catDo(A_PURR); pet.show(EV_HEARTS, 4); }
       break;
@@ -541,7 +541,7 @@ void updateVisit(float dt) {
       if (at(8.5f)) { catDo(A_HAPPY); pet.say("Waouh !", 2.4f); }
       if (at(13)) ianSay("Et maintenant, le final…");
       if (at(18)) { pet.show(EV_RAINBOW, 12); ianDo(A_PURR); catDo(A_PURR); pet.s.moo = clampf(pet.s.moo + 15); }
-      if (at(21)) pet.say("C'est magnifique, Iansa !", 3);
+      if (at(21)) pet.say("C'est magnifique, Iansã !", 3);
       if (at(26)) { ianDo(A_HAPPY); catDo(A_HAPPY); }
       break;
     default: end = 0;
@@ -764,8 +764,8 @@ int glyphs(const char *s, uint8_t *out, int cap) {
   for (const uint8_t *p = (const uint8_t *)s; *p && n < cap; p++) {
     if (*p < 0x80) { out[n++] = *p; continue; }
     if (*p == 0xC3 && p[1]) {
-      static const uint8_t from[] = {0xA9, 0xA8, 0xAA, 0xAB, 0xA0, 0xA2, 0xA7, 0xAE, 0xAF, 0xB4, 0xB9, 0xBB, 0x89, 0x80, 0x82, 0x87, 0x88, 0x8A, 0x8B, 0x8E, 0x8F, 0x94, 0x99, 0x9B};
-      static const uint8_t to[] = {0x82, 0x8A, 0x88, 0x89, 0x85, 0x83, 0x87, 0x8C, 0x8B, 0x93, 0x97, 0x96, 0x90, 'A', 'A', 0x80, 'E', 'E', 'E', 'I', 'I', 'O', 'U', 'U'};
+      static const uint8_t from[] = {0xA9, 0xA8, 0xAA, 0xAB, 0xA0, 0xA2, 0xA7, 0xAE, 0xAF, 0xB4, 0xB9, 0xBB, 0x89, 0x80, 0x82, 0x87, 0x88, 0x8A, 0x8B, 0x8E, 0x8F, 0x94, 0x99, 0x9B, 0xA3, 0x83};
+      static const uint8_t to[] = {0x82, 0x8A, 0x88, 0x89, 0x85, 0x83, 0x87, 0x8C, 0x8B, 0x93, 0x97, 0x96, 0x90, 'A', 'A', 0x80, 'E', 'E', 'E', 'I', 'I', 'O', 'U', 'U', 0x01, 'A'};
       uint8_t c = '?';
       for (unsigned k = 0; k < sizeof(from); k++) if (from[k] == p[1]) c = to[k];
       out[n++] = c; p++; continue;
@@ -793,6 +793,12 @@ void text(const char *s, int x, int y, uint16_t color, int align = 0, int size =
   if (y - yo >= BAND || y - yo + 8 * size <= 0) return;
   for (int k = 0; k < n; k++) {
     if (g[k] == 0x03) icon(ICONS[2], x + k * 6 * size, y, color);
+    else if (g[k] == 0x01) {
+      int gx = x + k * 6 * size, gy = y - yo;
+      band.drawChar(gx, gy, 'a', color, color, size);
+      for (int c : {1, 4}) band.fillRect(gx + c * size, gy, size, size, color);
+      for (int c : {0, 2, 3}) band.fillRect(gx + c * size, gy + size, size, size, color);
+    }
     else band.drawChar(x + k * 6 * size, y - yo, g[k], color, color, size);
   }
 }

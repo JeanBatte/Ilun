@@ -303,7 +303,7 @@ class Pet {
         return;
       case U_IANSA:
         wantVisit = iNew ? V_ISTORM : (Visit)random(V_IPASS, V_ISTORM);
-        return phase(A_LOOK, 1.5f, PICK("Tiens, un courant d'air…", "Iansa ?", "Ça sent l'orage !"));
+        return phase(A_LOOK, 1.5f, PICK("Tiens, un courant d'air…", "Iansã ?", "Ça sent l'orage !"));
       case U_VISIT:
         wantVisit = (Visit)random(V_HELLO, V_STORY);
         return phase(A_LOOK, 1.5f, PICK("Oh ? Quelqu'un arrive !", "J'entends des pas…", "Tiens tiens…"));
@@ -322,7 +322,7 @@ class Pet {
     if (rare) switch (random(5)) {
       case 0: show(EV_STARS, 25); return phase(A_LOOK, 4, "Une pluie d'étoiles ! Regarde !");
       case 1: rainbow = 45; show(EV_CONFETTI, 6); return phase(A_HAPPY, 3, "Mes ailes ! Toutes les couleurs !");
-      case 2: wantVisit = V_ITEMPEST; return phase(A_LOOK, 1.5f, "Le ciel gronde… Iansa !");
+      case 2: wantVisit = V_ITEMPEST; return phase(A_LOOK, 1.5f, "Le ciel gronde… Iansã !");
       default: wantVisit = (Visit)random(V_LEAVES, V_FAMILY + 1); return phase(A_LOOK, 1.5f, "Oh ! Ça, c'est rare…");
     }
     if (random(6) == 0) { s.moo = clampf(s.moo + 15); show(EV_HEARTS, 8); return phase(A_HAPPY, 3, "Quelle belle journée !"); }
