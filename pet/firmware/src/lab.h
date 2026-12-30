@@ -144,7 +144,7 @@ void updateFriends(uint32_t now) {
   if (near && !nextFriend) nextFriend = now + random(60000, 180000);
   if (!near) nextFriend = 0;
   if (peerAsks) { peerAsks = false; if (calm()) { friendComes(); nextFriend = now + random(2400000, 5400000); } }
-  else if (near && nextFriend && (int32_t)(now - nextFriend) >= 0 && calm()) { nowSend(1); friendComes(); nextFriend = now + random(2400000, 5400000); }
+  else if (near && pet.has(I_CRATE) && nextFriend && (int32_t)(now - nextFriend) >= 0 && calm()) { nowSend(1); friendComes(); nextFriend = now + random(2400000, 5400000); }
 }
 
 #define BLE_SERVICE "494c554e-0001-4c61-626f-000000000001"

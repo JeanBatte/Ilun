@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import make_pet as m
 import family as fam
 
-ROWS = [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 8), (1, 1), (1, 2)]
+ROWS = [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 8), (1, 1), (1, 2), (1, 6)]
 frames = []
 for stage in ("baby", "young", "adult", "elder"):
     with fam.iansa(stage):
@@ -48,8 +48,8 @@ for f in frames:
 out.append("};")
 dest = Path(__file__).parent / "firmware" / "src" / "iansa.h"
 dest.write_text("\n".join(out) + "\n")
-m.write_png(Path(__file__).parent / "previews" / "iansa.png", [frames[k:k + 8] for k in range(128, 192, 8)], 1)
+m.write_png(Path(__file__).parent / "previews" / "iansa.png", [frames[k:k + 8] for k in range(2 * len(ROWS) * 8, 3 * len(ROWS) * 8, 8)], 1)
 for n, stage in enumerate(("baby", "young", "adult", "elder")):
-    part = frames[n * 64:(n + 1) * 64]
-    fam.cells_png(Path(__file__).parent / "family" / f"iansa_{stage}.png", [part[k:k + 8] for k in range(0, 64, 8)], m.CW, m.CH, m.OX, m.OY)
+    part = frames[n * len(ROWS) * 8:(n + 1) * len(ROWS) * 8]
+    fam.cells_png(Path(__file__).parent / "family" / f"iansa_{stage}.png", [part[k:k + 8] for k in range(0, len(part), 8)], m.CW, m.CH, m.OX, m.OY)
 print("ok", len(frames), "poses,", len(palette) - 1, "colours ->", dest)

@@ -37,7 +37,7 @@ struct Anim { uint8_t sheet, row, frames; uint16_t ms; };
 const Anim ANIMS[A_COUNT] = {
     {0, 0, 6, 5500}, {0, 1, 8, 1060}, {0, 2, 8, 1060}, {0, 3, 4, 700}, {0, 4, 5, 840}, {0, 5, 8, 1300},
     {0, 6, 6, 2400}, {0, 7, 6, 820},  {0, 8, 6, 2000}, {1, 0, 4, 600}, {1, 1, 2, 2600}, {1, 2, 4, 800},
-    {1, 2, 4, 1400}, {1, 3, 2, 3000}, {1, 4, 2, 700},  {1, 5, 3, 450}, {1, 2, 4, 500}, {0, 0, 6, 5500}};
+    {1, 6, 8, 1500}, {1, 3, 2, 3000}, {1, 4, 2, 700},  {1, 5, 3, 450}, {1, 2, 4, 500}, {0, 0, 6, 5500}};
 const uint8_t ICONS[8][7] = {
     {0x30, 0x7A, 0xFC, 0xFC, 0x7A, 0x30, 0x00}, {0x18, 0x30, 0x78, 0x18, 0x30, 0x60, 0x00},
     {0x48, 0xFC, 0xFC, 0xFC, 0x78, 0x30, 0x00}, {0x10, 0x38, 0x38, 0x7C, 0x7C, 0x38, 0x00},
@@ -52,7 +52,7 @@ XPT2046_Touchscreen touch(T_CS, T_IRQ);
 Preferences prefs;
 Pet pet;
 
-enum Menu : uint8_t { M_NONE, M_FOOD, M_GAMES, M_CARE, M_INFO, M_SHOP, M_WIFI, M_SET } menu = M_NONE;
+enum Menu : uint8_t { M_NONE, M_FOOD, M_GAMES, M_CARE, M_INFO, M_SHOP, M_WIFI, M_SET, M_ZOO } menu = M_NONE;
 struct Fx { char kind; float x, y, t; } fx[8] = {};
 struct { bool down = false; int x = 0, y = 0; } finger;
 Act shown = A_COUNT;
@@ -215,7 +215,8 @@ const Anim &ianAnim(Act a, int &row) {
     case A_HAPPY: row = 4; break;
     case A_LOOK: row = 5; break;
     case A_SLEEP: row = 6; break;
-    case A_PURR: case A_GROOM: row = 7; break;
+    case A_PURR: row = 7; break;
+    case A_GROOM: row = 8; break;
     default: a = A_IDLE; row = 0;
   }
   return ANIMS[a];
@@ -691,6 +692,11 @@ uint16_t skyAt(float h, uint8_t r, uint8_t g, uint8_t b) {
 const uint8_t ROOM_TOTAL = 7, ROOMS_READY = 7;
 const char *const ROOM_NAMES[ROOM_TOTAL] = {"Salon", "Cuisine", "Chambre d'Ondine", "Jardin", "Chambre de maman", "Cave", "Toit"};
 const uint16_t ROOM_PRICE[ROOM_TOTAL] = {0, 500, 1200, 2500, 4000, 7000, 12000};
+const char *const ITEM_NAMES[ITEM_COUNT] = {"Boîte de transport", "Litière", "Jouet", "Robot à croquettes", "Chatière"};
+const uint16_t ITEM_PRICE[ITEM_COUNT] = {800, 3000, 4500, 6000, 20000};
+const char *const ITEM_LOCK[ITEM_COUNT] = {"après 2 pièces", "", "", "", "toutes les pièces"};
+const char *const ITEM_CHEER[ITEM_COUNT] = {"Ma boîte ! En voyage !", "Une litière toute propre !", "Un jouet ! On joue ?", "Des croquettes à volonté !", "Ma chatière ! Je vais où je veux !"};
+uint8_t shopPage = 0;
 float slide = 0, roomT = 400, gainT = 0;
 int8_t slideDir = 0, slideTo = -1;
 uint16_t gainN = 0;
@@ -711,7 +717,7 @@ void updateRooms(float dt) {
   if (pet.gained) { gainN = pet.gained; pet.gained = 0; gainT = 1.6f; }
   if (gainT > 0) gainT -= dt;
   if (s.room >= ROOMS_READY) s.room = 0;
-  if (s.room && !slideDir && (s.lightsOff || pet.act == A_SLEEP || couch > 0)) { s.room = 0; pet.dirty = true; }
+  if (s.room && !slideDir && (s.lightsOff || (pet.act == A_SLEEP && !pet.has(I_FLAP)) || couch > 0)) { s.room = 0; pet.dirty = true; }
   if (slideDir) {
     slide += slideDir * dt * 340;
     if (slideTo >= 0 && fabsf(slide) > 230) { s.room = slideTo; slideTo = -1; slide = -slideDir * 230; pet.dirty = true; }
@@ -719,19 +725,141 @@ void updateRooms(float dt) {
     return;
   }
   if (canRoam() && (roomT -= dt) <= 0) {
-    roomT = 240 + random(360);
+    roomT = pet.has(I_FLAP) ? 60 + random(120) : 240 + random(360);
     if (roomCount() > 1) { if (s.sat < 35 && owns(1) && s.room != 1) goRoom(1); else roomArrow(random(2) ? 1 : -1); }
   }
 }
+bool itemOpen(uint8_t i) { return i == I_CRATE ? owns(1) && owns(2) : i == I_FLAP ? roomCount() >= ROOMS_READY : true; }
 void shopTap(int x, int y) {
   Saved &s = pet.s;
-  int i = (y - 48) / 22 + 1;
+  if (x >= 36 && x <= 284 && y >= 44 && y < 62) { shopPage = x >= 160; return; }
+  int i = (y - 64) / 19;
   menu = M_NONE;
-  if (x < 36 || x > 284 || y < 48 || i < 1 || i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
+  if (x < 36 || x > 284 || y < 64 || i < 0) return;
+  if (shopPage) {
+    if (i >= ITEM_COUNT || pet.has(i) || !itemOpen(i) || s.embers < ITEM_PRICE[i]) return;
+    s.embers -= ITEM_PRICE[i]; s.items |= 1 << i; pet.dirty = true;
+    if (i == I_FLAP) roomT = 8;
+    pet.go(A_HAPPY, 2.8f, ITEM_CHEER[i]);
+    return;
+  }
+  i++;
+  if (i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
   s.embers -= ROOM_PRICE[i]; s.rooms |= 1 << i; pet.dirty = true;
   pet.go(A_HAPPY, 2.4f, "Une nouvelle pièce !"); goRoom(i);
 }
 float slideX() { return slide; }
+
+struct Bug { const char *name; uint8_t a[7], b[7]; uint8_t r1, g1, b1, r2, g2, b2, move, when, speed, weight, cat; };
+const uint8_t BUG_COUNT = 26;
+const Bug BUGS[BUG_COUNT] = {
+    {"Papillon", {0xC6, 0xEE, 0xEE, 0x6C, 0xEE, 0xC6, 0x00}, {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x00}, 255, 158, 196, 84, 76, 115, 1, 1, 45, 70, 0},
+    {"Coccinelle", {0x00, 0x38, 0x7C, 0xFE, 0xFE, 0x7C, 0x00}, {0x10, 0x00, 0x28, 0x00, 0x44, 0x10, 0x00}, 224, 72, 60, 28, 26, 38, 0, 1, 26, 70, 0},
+    {"Abeille", {0x00, 0x00, 0xD4, 0xD4, 0xD4, 0x00, 0x00}, {0x18, 0x38, 0x2A, 0x2A, 0x2A, 0x00, 0x00}, 255, 210, 60, 58, 42, 38, 1, 1, 55, 55, 0},
+    {"Fourmi", {0x00, 0x00, 0xD6, 0xFE, 0x54, 0x00, 0x00}, {0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00}, 90, 58, 48, 28, 26, 38, 0, 0, 30, 70, 0},
+    {"Escargot", {0x00, 0x38, 0x7C, 0x7C, 0x38, 0x00, 0x00}, {0x00, 0x80, 0x80, 0x80, 0xC0, 0xFE, 0x00}, 224, 138, 60, 236, 217, 176, 0, 0, 12, 45, 1},
+    {"Sauterelle", {0x00, 0x08, 0x14, 0xE4, 0xFE, 0x4A, 0x00}, {0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00}, 108, 191, 74, 28, 26, 38, 2, 0, 50, 45, 0},
+    {"Libellule", {0x00, 0xEE, 0xEE, 0x6C, 0x00, 0x00, 0x00}, {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10}, 126, 224, 234, 42, 106, 138, 1, 1, 90, 28, 0},
+    {"Mulot", {0x00, 0x0C, 0x1C, 0x7E, 0x7E, 0x24, 0x00}, {0x00, 0x04, 0x00, 0x80, 0x00, 0x00, 0x00}, 154, 132, 116, 255, 158, 196, 0, 0, 80, 28, 1},
+    {"Hérisson", {0x28, 0x7C, 0x7E, 0x7E, 0x00, 0x00, 0x00}, {0x00, 0x00, 0x00, 0x80, 0xFE, 0x44, 0x00}, 106, 74, 54, 236, 217, 176, 0, 2, 18, 20, 1},
+    {"Luciole", {0x00, 0x00, 0x00, 0x38, 0x38, 0x38, 0x00}, {0x28, 0x10, 0x38, 0x00, 0x00, 0x00, 0x00}, 255, 242, 122, 58, 52, 80, 1, 2, 30, 50, 0},
+    {"Scarabée", {0x00, 0x38, 0x7C, 0x7C, 0x7C, 0x38, 0x00}, {0x44, 0x00, 0x10, 0x92, 0x10, 0x82, 0x00}, 47, 138, 106, 28, 26, 38, 0, 0, 22, 45, 0},
+    {"Chenille", {0x00, 0x00, 0x00, 0x54, 0xFE, 0x00, 0x00}, {0x00, 0x00, 0x80, 0x00, 0x00, 0x54, 0x00}, 142, 208, 74, 58, 42, 38, 0, 1, 14, 50, 0},
+    {"Bourdon", {0x00, 0x78, 0xD4, 0xD4, 0xD4, 0x78, 0x00}, {0x18, 0x0C, 0x2A, 0x2A, 0x2A, 0x00, 0x00}, 255, 192, 44, 58, 42, 38, 1, 1, 40, 40, 0},
+    {"Écureuil", {0x0C, 0x1E, 0xCE, 0xEC, 0x7C, 0x48, 0x00}, {0x00, 0x00, 0x00, 0x00, 0x30, 0x00, 0x00}, 200, 100, 44, 236, 217, 176, 2, 1, 70, 25, 1},
+    {"Taupe", {0x00, 0x00, 0x38, 0x7C, 0xFE, 0xFE, 0x00}, {0x00, 0x00, 0x00, 0x80, 0x00, 0x44, 0x00}, 74, 62, 70, 255, 158, 196, 0, 0, 16, 18, 1},
+    {"Grenouille", {0x00, 0x44, 0xFE, 0xFE, 0x7C, 0xC6, 0x00}, {0x00, 0x44, 0x00, 0x00, 0x38, 0x00, 0x00}, 88, 184, 90, 28, 26, 38, 2, 0, 40, 35, 1},
+    {"Moineau", {0x00, 0x30, 0x7C, 0x3E, 0x1C, 0x00, 0x00}, {0x00, 0x00, 0x80, 0x30, 0x10, 0x14, 0x00}, 154, 106, 70, 236, 217, 176, 1, 1, 75, 55, 2},
+    {"Mésange", {0x00, 0x30, 0x7C, 0x3E, 0x1C, 0x00, 0x00}, {0x00, 0x00, 0x80, 0x30, 0x10, 0x14, 0x00}, 74, 140, 220, 255, 224, 102, 1, 1, 85, 40, 2},
+    {"Rouge-gorge", {0x00, 0x30, 0x7C, 0x3E, 0x1C, 0x00, 0x00}, {0x00, 0x00, 0x80, 0x30, 0x10, 0x14, 0x00}, 138, 106, 80, 240, 88, 44, 1, 1, 70, 30, 2},
+    {"Merle", {0x00, 0x30, 0x7C, 0x3E, 0x1C, 0x00, 0x00}, {0x00, 0x00, 0x80, 0x30, 0x10, 0x14, 0x00}, 42, 38, 50, 255, 154, 26, 1, 1, 80, 35, 2},
+    {"Pie", {0x00, 0x30, 0x7C, 0x3E, 0x1C, 0x00, 0x00}, {0x00, 0x00, 0x80, 0x30, 0x10, 0x14, 0x00}, 28, 26, 38, 244, 240, 255, 1, 1, 90, 22, 2},
+    {"Chouette", {0x44, 0x7C, 0xFE, 0xFE, 0x7C, 0x38, 0x00}, {0x00, 0x28, 0x00, 0x00, 0x00, 0x44, 0x00}, 138, 106, 74, 255, 210, 60, 1, 2, 50, 20, 2},
+    {"Libellule dorée", {0x00, 0xEE, 0xEE, 0x6C, 0x00, 0x00, 0x00}, {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10}, 255, 210, 60, 200, 134, 28, 1, 1, 110, 2, 3},
+    {"Escargot sprinter", {0x00, 0x38, 0x7C, 0x7C, 0x38, 0x00, 0x00}, {0x00, 0x80, 0x80, 0x80, 0xC0, 0xFE, 0x00}, 255, 74, 60, 236, 217, 176, 0, 0, 170, 2, 3},
+    {"Papillon irisé", {0xC6, 0xEE, 0xEE, 0x6C, 0xEE, 0xC6, 0x00}, {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x00}, 255, 255, 255, 84, 76, 115, 1, 1, 60, 2, 3},
+    {"Chouette blanche", {0x44, 0x7C, 0xFE, 0xFE, 0x7C, 0x38, 0x00}, {0x00, 0x28, 0x00, 0x00, 0x00, 0x44, 0x00}, 244, 240, 255, 255, 210, 60, 1, 2, 60, 2, 3},
+};
+const uint8_t BOOK_ICON[7] = {0xFE, 0x82, 0xBA, 0x82, 0xBA, 0x82, 0xFE};
+const uint8_t GARDEN = 3;
+const char *const ZOO_PAGES[4] = {"Insectes", "Rongeurs et cie", "Volatiles", "Trésors"};
+struct { bool on = false; uint8_t k = 0; int8_t dir = 1; float x = 0, y = 0, t = 0; } bug;
+float bugT = 20;
+uint32_t zoo = 0;
+uint8_t zooPage = 0;
+bool canBook() { return pet.s.room == GARDEN && canRoam(); }
+float bugY() {
+  uint8_t m = BUGS[bug.k].move;
+  return m == 1 ? bug.y + sinf(bug.t * 4) * 9 : FLOOR - 12 - (m == 2 ? fabsf(sinf(bug.t * 5)) * 14 : 0);
+}
+void updateBugs(float dt) {
+  if (pet.s.room != GARDEN || slideDir || pet.s.lightsOff) { bug.on = false; return; }
+  if (bug.on) { bug.t += dt; bug.x += bug.dir * BUGS[bug.k].speed * dt; if (bug.x < -20 || bug.x > 340) bug.on = false; return; }
+  if (visit.kind || menu != M_NONE || game.type != G_NONE || (bugT -= dt) > 0) return;
+  bugT = 40 + random(100);
+  uint8_t skip = nightAmt(hourNow()) > 0.5f ? 1 : 2;
+  int total = 0;
+  for (const Bug &b : BUGS) if (b.when != skip) total += b.weight;
+  int r = random(total);
+  uint8_t k = 0;
+  for (uint8_t i = 0; i < BUG_COUNT; i++) {
+    if (BUGS[i].when == skip) continue;
+    k = i;
+    if ((r -= BUGS[i].weight) < 0) break;
+  }
+  bug.on = true; bug.k = k; bug.dir = random(2) ? 1 : -1; bug.x = bug.dir > 0 ? -16 : 336; bug.y = 60 + random(65); bug.t = 0;
+}
+bool bugTap(int x, int y) {
+  if (!bug.on || abs(x - (int)bug.x) > 24 || abs(y - (int)bugY()) > 24) return false;
+  static char line[48];
+  bool fresh = !(zoo & (1UL << bug.k)), rare = BUGS[bug.k].cat == 3;
+  if (fresh) { zoo |= 1UL << bug.k; prefs.putUInt("zoo2", zoo); }
+  pet.earn(rare ? (fresh ? 200 : 20) : fresh ? 25 : 3);
+  addFx('h', bug.x, bugY() + 10, 1.2f);
+  snprintf(line, sizeof(line), rare ? "Incroyable ! %s !" : fresh ? "Nouveau : %s !" : "%s ! Bien vu !", BUGS[bug.k].name);
+  pet.go(A_HAPPY, rare ? 3.2f : 2.6f, line);
+  bug.on = false;
+  return true;
+}
+void zooTap(int x) {
+  if (x < 110) zooPage = (zooPage + 3) % 4; else if (x >= 210) zooPage = (zooPage + 1) % 4; else menu = M_NONE;
+}
+
+struct { float x = 236, t = 6, textT = 0; int8_t dir = -1; uint8_t mode = 0; const char *text = ""; } andre;
+enum { AN_WALK, AN_IDLE, AN_EAT, AN_HIDE };
+struct { bool on = false; float x = 0; } berry;
+float berryT = 60;
+void andreSay(const char *t) { andre.text = t; andre.textT = 3; }
+void updateAndre(float dt) {
+  if (pet.s.room != GARDEN || slideDir) return;
+  if (andre.textT > 0) andre.textT -= dt;
+  if (!berry.on && (berryT -= dt) <= 0) { berry.on = true; berry.x = andre.x < 160 ? rnd(190, 285) : rnd(40, 130); }
+  if (andre.mode == AN_HIDE) {
+    if ((andre.t -= dt) <= 0) { andre.mode = AN_WALK; andre.t = rnd(4, 9); andreSay(PICK("Bonjour, petit.", "Doucement, doucement…", "Tu as vu mes fraises ?", "André, tortue de jardin.")); }
+    return;
+  }
+  if (andre.mode == AN_EAT) {
+    if (random(20) == 0) addFx('h', andre.x + rnd(-14, 14), FLOOR - 30, 1.2f);
+    if ((andre.t -= dt) <= 0) { berry.on = false; berryT = rnd(90, 240); andre.mode = AN_WALK; andre.t = rnd(4, 9); }
+    return;
+  }
+  if (berry.on) {
+    andre.dir = berry.x < andre.x ? -1 : 1; andre.mode = AN_WALK; andre.x += andre.dir * 10 * dt;
+    if (fabsf(berry.x - andre.x) < 16) { andre.mode = AN_EAT; andre.t = 3; andreSay(PICK("Miam, une fraise !", "Ma préférée !", "Mmmh… délicieux.")); }
+    return;
+  }
+  if ((andre.t -= dt) <= 0) {
+    andre.mode = andre.mode == AN_WALK ? AN_IDLE : AN_WALK;
+    andre.t = andre.mode == AN_WALK ? rnd(5, 12) : rnd(2, 6);
+    if (andre.mode == AN_WALK && random(5) < 2) andre.dir = -andre.dir;
+  }
+  if (andre.mode == AN_WALK) { andre.x += andre.dir * 6 * dt; if (andre.x < 44) andre.dir = 1; if (andre.x > 286) andre.dir = -1; }
+}
+bool andreTap(int x, int y) {
+  if (pet.s.room != GARDEN || andre.mode == AN_EAT || abs(x - (int)andre.x) > 30 || y < FLOOR - 32 || y > FLOOR + 2) return false;
+  andre.mode = AN_HIDE; andre.t = 1.6f; andre.textT = 0;
+  return true;
+}
 
 #ifdef ILUN_LAB
 #include "lab.h"
@@ -747,15 +875,20 @@ bool canScold() { return pet.lastDeed == D_BAD && pet.deedT < 12 && menu == M_NO
 
 void rect(int x, int y, int w, int h, uint16_t c) { band.fillRect(x, y - yo, w, h, c); }
 void box(int x, int y, int w, int h, uint16_t fill, uint16_t edge) { rect(x, y, w, h, edge); rect(x + 1, y + 1, w - 2, h - 2, fill); }
-void icon(const uint8_t rows[7], int x, int y, uint16_t color, int k = 1) {
-  for (int j = 0; j < 7; j++) for (int i = 0; i < 7; i++) if (rows[j] & (0x80 >> i)) rect(x + i * k, y + j * k, k, k, color);
+void icon(const uint8_t rows[7], int x, int y, uint16_t color, int k = 1, bool flip = false) {
+  for (int j = 0; j < 7; j++) for (int i = 0; i < 7; i++) if (rows[j] & (0x80 >> (flip ? 6 - i : i))) rect(x + i * k, y + j * k, k, k, color);
 }
-void sprite(const Obj &o, int cx, int cy, int k = 2) {
+void drawBugAt(uint8_t k, int x, int y, int size, bool flip) {
+  static const uint16_t RAINBOW[6] = {rgb(255, 90, 90), rgb(255, 176, 60), rgb(255, 224, 102), rgb(123, 224, 138), rgb(126, 200, 255), rgb(201, 160, 255)};
+  const Bug &b = BUGS[k];
+  icon(b.a, x, y, k == 24 ? RAINBOW[(millis() / 160) % 6] : rgb(b.r1, b.g1, b.b1), size, flip); icon(b.b, x, y, rgb(b.r2, b.g2, b.b2), size, flip);
+}
+void sprite(const Obj &o, int cx, int cy, int k = 2, bool flip = false) {
   int x0 = cx - o.w * k / 2, y0 = cy - o.h * k / 2;
   for (int j = 0; j < o.h; j++) {
     int py = y0 + j * k - yo;
     if (py >= BAND || py + k <= 0) continue;
-    for (int i = 0; i < o.w; i++) { char c = o.px[j * o.w + i]; if (c != '.') band.fillRect(x0 + i * k, py, k, k, objColor(c)); }
+    for (int i = 0; i < o.w; i++) { char c = o.px[j * o.w + (flip ? o.w - 1 - i : i)]; if (c != '.') band.fillRect(x0 + i * k, py, k, k, objColor(c)); }
   }
 }
 
@@ -823,6 +956,15 @@ void bubbleAt(const char *s, int cx, int by) {
   text(s, bx + 6, by + 5, INK);
 }
 
+void drawAndre(uint32_t now) {
+  if (pet.s.room != GARDEN) return;
+  int x = lroundf(andre.x + slideX());
+  if (berry.on) sprite(OBJ_STRAWBERRY, lroundf(berry.x + slideX()), FLOOR - 9, 2);
+  const Obj &o = andre.mode == AN_HIDE ? OBJ_TURTLE_HIDE : andre.mode == AN_WALK && (now / 350) % 2 ? OBJ_TURTLE2 : OBJ_TURTLE1;
+  sprite(o, x, FLOOR - 13 + (andre.mode == AN_EAT ? (int)lroundf(sinf(now / 120.0f)) : 0), 3, andre.dir > 0);
+  if (andre.textT > 0 && !slideDir) bubbleAt(andre.text, x, FLOOR - 50);
+}
+
 void drawScene(uint32_t now) {
   const Saved &s = pet.s;
   bool night = s.lightsOff, playing = game.type != G_NONE;
@@ -831,6 +973,7 @@ void drawScene(uint32_t now) {
   float hr = hourNow();
   float dim = night ? 1 : 0.62f * nightAmt(hr);
 #include "decor.h"
+  drawAndre(now);
   for (const Mark &m : pet.marks) if (m.t > 0) { rect(104 + m.x, FLOOR - 8, 22, 4, rgb(58, 42, 38)); rect(108 + m.x, FLOOR - 10, 14, 8, rgb(58, 42, 38)); }
 
   int frame;
@@ -1010,6 +1153,8 @@ void drawScene(uint32_t now) {
     box(2 + i * 127 / 2, BAR + 3, 61, 26, on ? VIOLET : BTN, EDGE);
     text(BUTTONS[i], 2 + i * 127 / 2 + 31, BAR + 12, PAPER, 1);
   }
+  if (bug.on) drawBugAt(bug.k, lroundf(bug.x) - 10, lroundf(bugY()) - 10, 3, bug.dir > 0);
+  if (canBook()) { box(6, 120, 26, 24, BTN, GREEN); icon(BOOK_ICON, 12, 125, GREEN, 2); }
   if (canClean()) { box(6, 146, 26, 24, BTN, YELLOW); icon(ICONS[6], 12, 151, YELLOW, 2); }
   if (canScold()) {
     int dy = lroundf(sinf(now / 140.0f) * 2);
@@ -1098,20 +1243,44 @@ void drawScene(uint32_t now) {
 #endif
     text("(touchez ailleurs pour fermer)", 160, 186, EDGE, 1);
   }
+  if (menu == M_ZOO) {
+    char n[48];
+    int got = 0, count = 0, row = 0;
+    for (uint8_t k = 0; k < BUG_COUNT; k++) { got += (zoo >> k) & 1; count += BUGS[k].cat == zooPage; }
+    bool wide = count <= 5;
+    box(30, 24, 260, 176, INK, LILAC);
+    text("<", 40, 33, LILAC); text(">", 274, 33, LILAC);
+    text(ZOO_PAGES[zooPage], 160, 33, YELLOW, 1);
+    for (uint8_t k = 0; k < BUG_COUNT; k++) {
+      if (BUGS[k].cat != zooPage) continue;
+      int x = 40 + (wide ? 0 : row % 2) * 124, y = 48 + (wide ? row : row / 2) * 26;
+      bool has = zoo & (1UL << k);
+      row++;
+      box(x, y, wide ? 242 : 118, 23, INK, has ? (zooPage == 3 ? YELLOW : EDGE) : BTN);
+      if (has) { rect(x + 3, y + 2, 18, 19, rgb(184, 212, 232)); drawBugAt(k, x + 5, y + 4, 2, false); text(BUGS[k].name, x + 26, y + 8, PAPER); }
+      else text("???", x + 9, y + 8, MUTED);
+    }
+    snprintf(n, sizeof(n), "%d/%d - < > ou centre pour fermer", got, BUG_COUNT);
+    text(n, 160, 186, EDGE, 1);
+  }
   if (menu == M_SHOP) {
     box(30, 24, 260, 176, INK, LILAC);
-    char n[24];
+    char n[40];
     text("Boutique", 44, 33, YELLOW);
     snprintf(n, sizeof(n), "%lu", (unsigned long)s.embers); icon(ICONS[7], 222, 33, ORANGE); text(n, 234, 33, ORANGE);
-    for (int i = 1; i < ROOM_TOTAL; i++) {
-      int y = 48 + (i - 1) * 22;
-      bool has = owns(i), ready = i < ROOMS_READY, ok = ready && !has && s.embers >= ROOM_PRICE[i];
-      box(36, y, 248, 20, ok ? BTN : INK, ok ? YELLOW : BTN);
-      text(ROOM_NAMES[i], 44, y + 6, has || ok ? PAPER : MUTED);
-      if (has) snprintf(n, sizeof(n), "acquise"); else snprintf(n, sizeof(n), ready ? "%u" : "%u - bientôt", ROOM_PRICE[i]);
-      text(n, 276 - textWidth(n), y + 6, has ? GREEN : ok ? YELLOW : MUTED);
+    box(36, 44, 122, 17, shopPage ? INK : BTN, shopPage ? BTN : YELLOW); text("Pièces", 97, 49, shopPage ? MUTED : PAPER, 1);
+    box(162, 44, 122, 17, shopPage ? BTN : INK, shopPage ? YELLOW : BTN); text("Objets", 223, 49, shopPage ? PAPER : MUTED, 1);
+    for (int i = 0; i < (shopPage ? ITEM_COUNT : ROOM_TOTAL - 1); i++) {
+      int y = 64 + i * 19, r = i + 1;
+      bool has = shopPage ? pet.has(i) : owns(r), open = shopPage ? itemOpen(i) : r < ROOMS_READY;
+      uint16_t price = shopPage ? ITEM_PRICE[i] : ROOM_PRICE[r];
+      bool ok = open && !has && s.embers >= price;
+      box(36, y, 248, 17, ok ? BTN : INK, ok ? YELLOW : BTN);
+      text(shopPage ? ITEM_NAMES[i] : ROOM_NAMES[r], 44, y + 5, has || ok ? PAPER : MUTED);
+      if (has) snprintf(n, sizeof(n), shopPage ? "acquis" : "acquise"); else if (open) snprintf(n, sizeof(n), "%u", price); else snprintf(n, sizeof(n), "%s", shopPage ? ITEM_LOCK[i] : "bientôt");
+      text(n, 276 - textWidth(n), y + 5, has ? GREEN : ok ? YELLOW : MUTED);
     }
-    text("(touchez une pièce, ou ailleurs)", 160, 186, EDGE, 1);
+    text("(touchez une ligne, ou ailleurs)", 160, 186, EDGE, 1);
   }
   if (canRoam() && roomCount() > 1) {
     box(2, 86, 14, 26, BTN, EDGE); text("<", 9, 95, PAPER, 1);
@@ -1126,6 +1295,7 @@ void render(uint32_t now) {
 bool onCat(int x, int y) { return abs(x - (64 + (int)catAt() + 96)) < 60 && y > 50 && y < FLOOR; }
 
 void tap(int x, int y) {
+  if (menu == M_ZOO) return zooTap(x);
   if (menu == M_INFO) { menu = y >= 174 && y < 200 ? (x >= 193 && x < 288 ? M_SHOP : x >= 101 && x < 193 ? M_SET : x >= 34 && x < 101 ? M_WIFI : M_NONE) : M_NONE; return; }
   if (menu == M_SET) {
     if (y >= 62 && y < 100 && x >= 40 && x < 100) setBright(setLum - 1);
@@ -1167,7 +1337,9 @@ void tap(int x, int y) {
     if (x >= 86 && y > 156 && y < 194 && i < 2) { if (i) pet.tea(); else pet.wash(); }
     return;
   }
-  if (canRoam() && roomCount() > 1 && y >= 78 && y < 120 && (x < 24 || x >= 296)) return roomArrow(x < 24 ? -1 : 1);
+  if (canRoam() && (bugTap(x, y) || andreTap(x, y))) return;
+  if (canBook() && x < 40 && y >= 116 && y < 146) { menu = M_ZOO; return; }
+  if (canRoam() && roomCount() > 1 && y >= 78 && y < 116 && (x < 24 || x >= 296)) return roomArrow(x < 24 ? -1 : 1);
   if (canClean() && x < 40 && y >= 138 && y < 178) { cleanWho = MARINE; pet.wantVisit = V_CLEAN; return; }
   if (canScold() && x >= 228 && x < 316 && y >= 144 && y < 182) { pet.scold(); return; }
   if (y >= BAR) {
@@ -1279,6 +1451,7 @@ void setup() {
   touch.setRotation(1);
   randomSeed(esp_random());
   prefs.begin("chat", false);
+  zoo = prefs.getUInt("zoo2", prefs.getUShort("zoo", 0));
   load();
   loadSettings();
 #ifdef ILUN_LAB
@@ -1299,7 +1472,7 @@ void loop() {
   updateWifi();
 
   if (game.type != G_NONE) updateGame(dt);
-  else { pet.tick(dt); updateVisit(dt); updateCouch(dt); updateRooms(dt); }
+  else { pet.tick(dt); updateVisit(dt); updateCouch(dt); updateRooms(dt); updateBugs(dt); updateAndre(dt); }
   catCell = 3;
 
   Act want = game.type != G_NONE ? game.anim : slideDir ? (slideDir > 0 ? A_RUNR : A_RUNL) : wake == 1 || wake == 3 ? A_SLEEP : couch > 0 && couch < 1 ? (couchDir > 0 ? A_RUNR : A_RUNL) : pet.act;

@@ -83,7 +83,7 @@ function birth() {
     lastTouch: 0, deed: null, deedT: 999, pets: 0, napping: false,
     lightsOff: false, claude: "none", powered: true,
     bubble: "", bubbleT: 0, marks: [],
-    embers: 0, rooms: [0], room: 0,
+    embers: 0, rooms: [0], room: 0, items: 0, zoo: 0,
   };
 }
 
@@ -112,9 +112,9 @@ const Pet = {
     const tr = s.traits, m = this.mod(), asleep = s.act === "sleep";
     s.age += dtReal * speed; s.lastTouch += dtReal * speed; s.deedT += dtReal; s.desk += dtReal * speed;
     s.pets = Math.max(0, s.pets - dtReal / 6);
-    s.sat = clamp(s.sat - h * 9 * m.hun * (1 + 0.6 * tr.greedy) * (asleep ? 0.5 : 1), 8);
+    s.sat = clamp(s.sat - h * 9 * m.hun * (1 + 0.6 * tr.greedy) * (asleep ? 0.5 : 1), (s.items || 0) & 8 ? 40 : 8);
     s.ene = clamp(s.ene + h * (asleep ? 80 : -6 * m.tire * (1 + 0.4 * tr.playful) * (s.sick ? 1.5 : 1)));
-    s.cle = clamp(s.cle - h * 4);
+    s.cle = clamp(s.cle - h * 4, (s.items || 0) & 2 ? 45 : 0);
     let target = 62 + (s.bond - 50) * 0.3;
     if (s.sat < 30) target -= 12; if (s.ene < 20) target -= 6; if (s.cle < 30) target -= 6; if (s.sick) target -= 6;
     s.moo = clamp(s.moo + Math.sign(target - s.moo) * Math.min(Math.abs(target - s.moo), h * 18), 35);
@@ -296,7 +296,7 @@ const ANIM = {
   idle: ["b", 0, 6, 5500], runR: ["b", 1, 8, 1060], runL: ["b", 2, 8, 1060], attention: ["b", 3, 4, 700],
   happy: ["b", 4, 5, 840], fail: ["b", 5, 8, 1300], sneeze: ["b", 5, 8, 1300], waiting: ["b", 6, 6, 2400], work: ["b", 7, 6, 820],
   look: ["b", 8, 6, 2000], eat: ["x", 0, 4, 600], sleep: ["x", 1, 2, 2600], yawn: ["x", 1, 1, 1000, 2], stretch: ["x", 1, 2, 1700, 3], purr: ["x", 2, 4, 800],
-  groom: ["x", 2, 4, 1400], burn: ["x", 2, 4, 500], sulk: ["x", 3, 2, 3000], ask: ["x", 4, 2, 700], fire: ["x", 5, 3, 450],
+  groom: ["x", 6, 8, 1500], burn: ["x", 2, 4, 500], sulk: ["x", 3, 2, 3000], ask: ["x", 4, 2, 700], fire: ["x", 5, 3, 450],
 };
 const ICONS = {
   ember: ["...#...", "..##...", ".###.#.", ".#####.", "######.", ".####..", "..##..."],
@@ -435,9 +435,9 @@ function bitmap(rows, x, y, color, k = 1) {
   rows.forEach((r, j) => [...r].forEach((c, i) => { if (c === "#") g.fillRect(x + i * k, y + j * k, k, k); }));
 }
 
-function sprite(name, x, y, k = 2) {
+function sprite(name, x, y, k = 2, flip = false) {
   const rows = OBJ[name], x0 = Math.round(x - rows[0].length * k / 2), y0 = Math.round(y - rows.length * k / 2);
-  rows.forEach((r, j) => [...r].forEach((c, i) => { if (c !== ".") { g.fillStyle = OBJ_PAL[c]; g.fillRect(x0 + i * k, y0 + j * k, k, k); } }));
+  rows.forEach((r, j) => [...(flip ? [...r].reverse() : r)].forEach((c, i) => { if (c !== ".") { g.fillStyle = OBJ_PAL[c]; g.fillRect(x0 + i * k, y0 + j * k, k, k); } }));
 }
 function text(str, x, y, color = "#efeaff", align = "left", size = 9) {
   g.font = `bold ${size}px ui-monospace, Menlo, monospace`; g.textAlign = align; g.textBaseline = "top";
@@ -458,15 +458,18 @@ function skyAt(h, r, g, b) {
 const ROOM_NAMES = ["Salon", "Cuisine", "Chambre d'Ondine", "Jardin", "Chambre de maman", "Cave", "Toit"];
 if (ME && !Companions.intact(ME)) { const of = n => (/^[aeiouyhéèAEIOUYHÉÈ]/.test(n) ? "d'" : "de ") + n, f = ME.character.figs; ROOM_NAMES[2] = "Chambre " + of(f[1].name || "petit"); ROOM_NAMES[4] = "Chambre " + of(f[0].name || "grand"); }
 const ROOM_PRICE = [0, 500, 1200, 2500, 4000, 7000, 12000];
-const ROOMS_READY = 7;
+const ROOMS_READY = 7, I_CRATE = 0, I_LITTER = 1, I_TOY = 2, I_FEEDER = 3, I_FLAP = 4;
+const ITEMS = [["Boîte de transport", 800, "après 2 pièces", "Ma boîte ! En voyage !"], ["Litière", 3000, "", "Une litière toute propre !"], ["Jouet", 4500, "", "Un jouet ! On joue ?"], ["Robot à croquettes", 6000, "", "Des croquettes à volonté !"], ["Chatière", 20000, "toutes les pièces", "Ma chatière ! Je vais où je veux !"]];
+const hasItem = i => !!((Pet.s.items || 0) & (1 << i));
+let shopPage = 0;
 const day = { idle: 0, care: 0, claude: 0, games: 0, breath: 0, acc: 0, sleep: 0 };
 const owns = r => Pet.s.rooms.includes(r);
 function earn(n) { Pet.s.embers += n; fx.push({ c: "+", n, x: 262, y: 22, t: 1.6 }); }
 {
   const wrap = (name, after) => { const f = Pet[name]; Pet[name] = function (...a) { const was = this.s.claude, r = f.apply(this, a); after(a[0], was); return r; }; };
   wrap("touched", () => { if (day.care < 60) { day.care += 3; earn(3); } });
-  wrap("played", score => { if (day.games < 3) { day.games++; earn(clamp(5 + score * 2, 5, 20)); } });
-  wrap("breathed", () => { if (day.breath < 2) { day.breath++; earn(15); } });
+  wrap("played", score => { if (day.games < 3) { day.games++; earn(Math.round(clamp(5 + score * 2, 5, 20) * (hasItem(I_TOY) ? 1.1 : 1))); } });
+  wrap("breathed", () => { if (day.breath < 2) { day.breath++; earn(hasItem(I_TOY) ? 17 : 15); } });
   wrap("claudeEvent", (state, was) => { if (state === "none" && was === "working" && day.claude < 120) { day.claude += 8; earn(8); } });
 }
 let slide = 0, slideDir = 0, slideTo = -1, roomT = rnd(240, 600);
@@ -477,7 +480,7 @@ function updateRooms(dt) {
   const s = Pet.s;
   if (s.act === "sleep") day.sleep += dt * speed; else { if (day.sleep > 3600) Object.assign(day, { idle: 0, care: 0, claude: 0, games: 0, breath: 0 }); day.sleep = 0; }
   if (s.powered && s.act !== "sleep" && (day.acc += dt) >= 60) { day.acc -= 60; if (day.idle < 240) { day.idle++; earn(1); } }
-  if (s.room && !slideDir && (s.lightsOff || s.act === "sleep" || couch > 0)) s.room = 0;
+  if (s.room && !slideDir && (s.lightsOff || (s.act === "sleep" && !hasItem(I_FLAP)) || couch > 0)) s.room = 0;
   if (slideDir) {
     slide += slideDir * dt * 340;
     if (slideTo >= 0 && Math.abs(slide) > 230) { s.room = slideTo; slideTo = -1; slide = -slideDir * 230; }
@@ -485,31 +488,164 @@ function updateRooms(dt) {
     return;
   }
   if (canRoam() && (roomT -= dt) <= 0) {
-    roomT = rnd(240, 600);
+    roomT = hasItem(I_FLAP) ? rnd(60, 180) : rnd(240, 600);
     const others = myRooms().filter(r => r !== s.room);
     if (others.length) goRoom(s.sat < 35 && owns(1) && s.room !== 1 ? 1 : pick(others));
   }
 }
+const BUGS = [
+  ["Papillon", "#ff9ec4", ["##...##", "###.###", "###.###", ".##.##.", "###.###", "##...##", "......."], "#544c73", ["...#...", "...#...", "...#...", "...#...", "...#...", "...#...", "......."], 1, 1, 45, 70, 0],
+  ["Coccinelle", "#e0483c", [".......", "..###..", ".#####.", "#######", "#######", ".#####.", "......."], "#1c1a26", ["...#...", ".......", "..#.#..", ".......", ".#...#.", "...#...", "......."], 0, 1, 26, 70, 0],
+  ["Abeille", "#ffd23c", [".......", ".......", "##.#.#.", "##.#.#.", "##.#.#.", ".......", "......."], "#3a2a26", ["...##..", "..###..", "..#.#.#", "..#.#.#", "..#.#.#", ".......", "......."], 1, 1, 55, 55, 0],
+  ["Fourmi", "#5a3a30", [".......", ".......", "##.#.##", "#######", ".#.#.#.", ".......", "......."], "#1c1a26", [".......", ".......", "#......", ".......", ".......", ".......", "......."], 0, 0, 30, 70, 0],
+  ["Escargot", "#e08a3c", [".......", "..###..", ".#####.", ".#####.", "..###..", ".......", "......."], "#ecd9b0", [".......", "#......", "#......", "#......", "##.....", "#######", "......."], 0, 0, 12, 45, 1],
+  ["Sauterelle", "#6cbf4a", [".......", "....#..", "...#.#.", "###..#.", "#######", ".#..#.#", "......."], "#1c1a26", [".......", ".......", ".......", ".#.....", ".......", ".......", "......."], 2, 0, 50, 45, 0],
+  ["Libellule", "#7ee0ea", [".......", "###.###", "###.###", ".##.##.", ".......", ".......", "......."], "#2a6a8a", ["...#...", "...#...", "...#...", "...#...", "...#...", "...#...", "...#..."], 1, 1, 90, 28, 0],
+  ["Mulot", "#9a8474", [".......", "....##.", "...###.", ".######", ".######", "..#..#.", "......."], "#ff9ec4", [".......", ".....#.", ".......", "#......", ".......", ".......", "......."], 0, 0, 80, 28, 1],
+  ["Hérisson", "#6a4a36", ["..#.#..", ".#####.", ".######", ".######", ".......", ".......", "......."], "#ecd9b0", [".......", ".......", ".......", "#......", "#######", ".#...#.", "......."], 0, 2, 18, 20, 1],
+  ["Luciole", "#fff27a", [".......", ".......", ".......", "..###..", "..###..", "..###..", "......."], "#3a3450", ["..#.#..", "...#...", "..###..", ".......", ".......", ".......", "......."], 1, 2, 30, 50, 0],
+  ["Scarabée", "#2f8a6a", [".......", "..###..", ".#####.", ".#####.", ".#####.", "..###..", "......."], "#1c1a26", [".#...#.", ".......", "...#...", "#..#..#", "...#...", "#.....#", "......."], 0, 0, 22, 45, 0],
+  ["Chenille", "#8ed04a", [".......", ".......", ".......", ".#.#.#.", "#######", ".......", "......."], "#3a2a26", [".......", ".......", "#......", ".......", ".......", ".#.#.#.", "......."], 0, 1, 14, 50, 0],
+  ["Bourdon", "#ffc02c", [".......", ".####..", "##.#.#.", "##.#.#.", "##.#.#.", ".####..", "......."], "#3a2a26", ["...##..", "....##.", "..#.#.#", "..#.#.#", "..#.#.#", ".......", "......."], 1, 1, 40, 40, 0],
+  ["Écureuil", "#c8642c", ["....##.", "...####", "##..###", "###.##.", ".#####.", ".#..#..", "......."], "#ecd9b0", [".......", ".......", ".......", ".......", "..##...", ".......", "......."], 2, 1, 70, 25, 1],
+  ["Taupe", "#4a3e46", [".......", ".......", "..###..", ".#####.", "#######", "#######", "......."], "#ff9ec4", [".......", ".......", ".......", "#......", ".......", ".#...#.", "......."], 0, 0, 16, 18, 1],
+  ["Grenouille", "#58b85a", [".......", ".#...#.", "#######", "#######", ".#####.", "##...##", "......."], "#1c1a26", [".......", ".#...#.", ".......", ".......", "..###..", ".......", "......."], 2, 0, 40, 35, 1],
+  ["Moineau", "#9a6a46", [".......", "..##...", ".#####.", "..#####", "...###.", ".......", "......."], "#ecd9b0", [".......", ".......", "#......", "..##...", "...#...", "...#.#.", "......."], 1, 1, 75, 55, 2],
+  ["Mésange", "#4a8cdc", [".......", "..##...", ".#####.", "..#####", "...###.", ".......", "......."], "#ffe066", [".......", ".......", "#......", "..##...", "...#...", "...#.#.", "......."], 1, 1, 85, 40, 2],
+  ["Rouge-gorge", "#8a6a50", [".......", "..##...", ".#####.", "..#####", "...###.", ".......", "......."], "#f0582c", [".......", ".......", "#......", "..##...", "...#...", "...#.#.", "......."], 1, 1, 70, 30, 2],
+  ["Merle", "#2a2632", [".......", "..##...", ".#####.", "..#####", "...###.", ".......", "......."], "#ff9a1a", [".......", ".......", "#......", "..##...", "...#...", "...#.#.", "......."], 1, 1, 80, 35, 2],
+  ["Pie", "#1c1a26", [".......", "..##...", ".#####.", "..#####", "...###.", ".......", "......."], "#f4f0ff", [".......", ".......", "#......", "..##...", "...#...", "...#.#.", "......."], 1, 1, 90, 22, 2],
+  ["Chouette", "#8a6a4a", [".#...#.", ".#####.", "#######", "#######", ".#####.", "..###..", "......."], "#ffd23c", [".......", "..#.#..", ".......", ".......", ".......", ".#...#.", "......."], 1, 2, 50, 20, 2],
+  ["Libellule dorée", "#ffd23c", [".......", "###.###", "###.###", ".##.##.", ".......", ".......", "......."], "#c8861c", ["...#...", "...#...", "...#...", "...#...", "...#...", "...#...", "...#..."], 1, 1, 110, 2, 3],
+  ["Escargot sprinter", "#ff4a3c", [".......", "..###..", ".#####.", ".#####.", "..###..", ".......", "......."], "#ecd9b0", [".......", "#......", "#......", "#......", "##.....", "#######", "......."], 0, 0, 170, 2, 3],
+  ["Papillon irisé", "#ffffff", ["##...##", "###.###", "###.###", ".##.##.", "###.###", "##...##", "......."], "#544c73", ["...#...", "...#...", "...#...", "...#...", "...#...", "...#...", "......."], 1, 1, 60, 2, 3],
+  ["Chouette blanche", "#f4f0ff", [".#...#.", ".#####.", "#######", "#######", ".#####.", "..###..", "......."], "#ffd23c", [".......", "..#.#..", ".......", ".......", ".......", ".#...#.", "......."], 1, 2, 60, 2, 3],
+];
+const BOOK_ICON = ["#######", "#.....#", "#.###.#", "#.....#", "#.###.#", "#.....#", "#######"];
+const GARDEN = 3, BOOK = { x: 6, y: 120, w: 26, h: 24 }, ZOO_PAGES = ["Insectes", "Rongeurs et cie", "Volatiles", "Trésors"], RAINBOW = ["#ff5a5a", "#ffb03c", "#ffe066", "#7be08a", "#7ec8ff", "#c9a0ff"];
+let bug = null, bugT = rnd(10, 30), zooPage = 0;
+const knows = k => !!((Pet.s.zoo || 0) & (1 << k));
+const canBook = () => Pet.s.room === GARDEN && canRoam();
+const bugColor = (k, t) => k === 24 ? RAINBOW[Math.floor(t * 6) % 6] : BUGS[k][1];
+function bugY(b) { const m = BUGS[b.k][5]; return m === 1 ? b.y + Math.sin(b.t * 4) * 9 : FLOOR - 12 - (m === 2 ? Math.abs(Math.sin(b.t * 5)) * 14 : 0); }
+function updateBugs(dt) {
+  const s = Pet.s;
+  if (s.room !== GARDEN || slideDir || !s.powered || s.lightsOff) { bug = null; return; }
+  if (bug) { bug.t += dt; bug.x += bug.dir * BUGS[bug.k][7] * dt; if (bug.x < -20 || bug.x > 340) bug = null; return; }
+  if (visit || menu || game || (bugT -= dt) > 0) return;
+  bugT = rnd(40, 140);
+  const night = nightAmt(hourNow()) > 0.5, pool = BUGS.map(B => B[6] === (night ? 1 : 2) ? 0 : B[8]);
+  let r = Math.random() * pool.reduce((a, b) => a + b, 0), k = 0;
+  while ((r -= pool[k]) > 0) k++;
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  bug = { k, dir, x: dir > 0 ? -16 : 336, y: rnd(60, 125), t: 0 };
+}
+function drawBugAt(k, x, y, size, flipped, t = 0) {
+  const B = BUGS[k], flip = r => flipped ? [...r].reverse().join("") : r;
+  bitmap(B[2].map(flip), x, y, bugColor(k, t), size); bitmap(B[4].map(flip), x, y, B[3], size);
+}
+function drawBug() {
+  if (!bug) return;
+  const x = Math.round(bug.x) - 10, y = Math.round(bugY(bug)) - 10;
+  if (bug.k === 9) { g.globalAlpha = 0.35 + 0.25 * Math.sin(bug.t * 6); g.fillStyle = BUGS[9][1]; g.fillRect(x - 3, y + 6, 27, 18); g.globalAlpha = 1; }
+  drawBugAt(bug.k, x, y, 3, bug.dir > 0, bug.t);
+}
+function bugTap(p) {
+  if (!bug || Math.abs(p.x - bug.x) > 22 || Math.abs(p.y - bugY(bug)) > 22) return false;
+  const B = BUGS[bug.k], fresh = !knows(bug.k), rare = B[9] === 3;
+  Pet.s.zoo = ((Pet.s.zoo || 0) | 1 << bug.k) >>> 0;
+  earn(rare ? (fresh ? 200 : 20) : fresh ? 25 : 3);
+  fx.push({ c: "h", x: bug.x, y: bugY(bug) + 10, t: 1.2 });
+  Pet.do("happy", rare ? 3.2 : 2.6, rare ? `Incroyable ! ${B[0]} !` : fresh ? `Nouveau : ${B[0]} !` : `${B[0]} ! Bien vu !`);
+  bug = null;
+  return true;
+}
+function drawZoo() {
+  const all = BUGS.map((B, k) => k), mine = all.filter(k => BUGS[k][9] === zooPage), wide = mine.length <= 5;
+  box(30, 24, 260, 176, "#1c1a26", "#a884ef");
+  text("<", 40, 30, "#a884ef", "left", 11); text(">", 280, 30, "#a884ef", "right", 11);
+  text(ZOO_PAGES[zooPage], 160, 30, "#ffe066", "center", 11);
+  mine.forEach((k, i) => {
+    const B = BUGS[k], w = wide ? 242 : 118, x = 40 + (wide ? 0 : i % 2) * 124, y = 48 + (wide ? i : i >> 1) * 26, has = knows(k);
+    box(x, y, w, 23, "#262233", has ? (B[9] === 3 ? "#ffe066" : "#544c73") : "#3a3450");
+    if (has) { g.fillStyle = "#b8d4e8"; g.fillRect(x + 3, y + 2, 18, 19); drawBugAt(k, x + 5, y + 4, 2, false, performance.now() / 1000); text(B[0], x + 26, y + 7, "#efeaff"); }
+    else text("???", x + 9, y + 7, "#8f88ab");
+  });
+  text(`${all.filter(knows).length}/${BUGS.length} · touchez < > ou le centre pour fermer`, 160, 186, "#544c73", "center", 8);
+}
+function zooTap(p) {
+  if (p.x < 110) zooPage = (zooPage + 3) % 4; else if (p.x >= 210) zooPage = (zooPage + 1) % 4; else menu = null;
+}
+
+const andre = { x: 236, dir: -1, mode: "walk", t: rnd(4, 9), text: "", textT: 0 };
+let berry = null, berryT = rnd(30, 90);
+function andreSay(str, d = 3) { andre.text = str; andre.textT = d; }
+function updateAndre(dt) {
+  if (Pet.s.room !== GARDEN || slideDir || !Pet.s.powered) return;
+  const A = andre;
+  if (A.textT > 0) A.textT -= dt;
+  if (!berry && (berryT -= dt) <= 0) { berry = { x: A.x < 160 ? rnd(190, 285) : rnd(40, 130) }; }
+  if (A.mode === "hide") { if ((A.t -= dt) <= 0) { A.mode = "walk"; A.t = rnd(4, 9); andreSay(pick(["Bonjour, petit.", "Doucement, doucement…", "Tu as vu mes fraises ?", "André, tortue de jardin."])); } return; }
+  if (A.mode === "eat") {
+    if (Math.random() < 0.05) fx.push({ c: "h", x: A.x + rnd(-14, 14), y: FLOOR - 30, t: 1.2 });
+    if ((A.t -= dt) <= 0) { berry = null; berryT = rnd(90, 240); A.mode = "walk"; A.t = rnd(4, 9); }
+    return;
+  }
+  if (berry) {
+    A.dir = berry.x < A.x ? -1 : 1; A.mode = "walk"; A.x += A.dir * 10 * dt;
+    if (Math.abs(berry.x - A.x) < 16) { A.mode = "eat"; A.t = 3; andreSay(pick(["Miam, une fraise !", "Ma préférée !", "Mmmh… délicieux."])); }
+    return;
+  }
+  if ((A.t -= dt) <= 0) { A.mode = A.mode === "walk" ? "idle" : "walk"; A.t = A.mode === "walk" ? rnd(5, 12) : rnd(2, 6); if (A.mode === "walk" && Math.random() < 0.4) A.dir = -A.dir; }
+  if (A.mode === "walk") { A.x += A.dir * 6 * dt; if (A.x < 44) A.dir = 1; if (A.x > 286) A.dir = -1; }
+}
+function drawAndre() {
+  if (Pet.s.room !== GARDEN) return;
+  const A = andre, x = A.x + slide, name = A.mode === "hide" ? "turtle_hide" : A.mode === "walk" && Math.floor(performance.now() / 350) % 2 ? "turtle2" : "turtle1";
+  if (berry) sprite("strawberry", berry.x + slide, FLOOR - 9, 2);
+  sprite(name, x, FLOOR - 13 + (A.mode === "eat" ? Math.round(Math.sin(performance.now() / 120)) : 0), 3, A.dir > 0);
+  if (A.textT > 0 && !slideDir) bubbleAt(A.text, x, FLOOR - 50);
+}
+function andreTap(p) {
+  if (Pet.s.room !== GARDEN || andre.mode === "eat" || Math.abs(p.x - andre.x) > 28 || p.y < FLOOR - 30 || p.y > FLOOR + 2) return false;
+  andre.mode = "hide"; andre.t = 1.6; andre.textT = 0;
+  return true;
+}
 function roomArrow(dir) { const r = myRooms(), i = r.indexOf(Pet.s.room); goRoom(r[(i + dir + r.length) % r.length], dir); }
+const itemOpen = i => i === I_CRATE ? owns(1) && owns(2) : i === I_FLAP ? myRooms().length >= ROOMS_READY : true;
 function shopTap(p) {
-  const s = Pet.s, i = Math.floor((p.y - 48) / 22) + 1;
+  const s = Pet.s;
+  if (p.x >= 36 && p.x <= 284 && p.y >= 44 && p.y < 62) { shopPage = p.x >= 160 ? 1 : 0; return; }
+  let i = Math.floor((p.y - 64) / 19);
   menu = null;
-  if (p.x < 36 || p.x > 284 || i < 1 || i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
+  if (p.x < 36 || p.x > 284 || i < 0) return;
+  if (shopPage) {
+    if (i >= ITEMS.length || hasItem(i) || !itemOpen(i) || s.embers < ITEMS[i][1]) return;
+    s.embers -= ITEMS[i][1]; s.items = (s.items || 0) | 1 << i;
+    if (i === I_FLAP) roomT = 8;
+    Pet.do("happy", 2.8, ITEMS[i][3]);
+    return;
+  }
+  i++;
+  if (i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
   s.embers -= ROOM_PRICE[i]; s.rooms.push(i);
   Pet.do("happy", 2.4, "Une nouvelle pièce !"); goRoom(i);
 }
 function drawShop() {
-  const s = Pet.s;
+  const s = Pet.s, tab = (x, label, on) => { box(x, 44, 122, 17, on ? "#3a3450" : "#262233", on ? "#ffe066" : "#3a3450"); text(label, x + 61, 48, on ? "#efeaff" : "#8f88ab", "center"); };
   box(30, 24, 260, 176, "#1c1a26", "#a884ef");
-  text("Boutique", 44, 32, "#ffe066", "left", 11);
-  bitmap(ICONS.ember, 222, 33, "#ffb057"); text(String(s.embers), 234, 33, "#ffb057");
-  for (let i = 1; i < ROOM_NAMES.length; i++) {
-    const y = 48 + (i - 1) * 22, has = owns(i), ready = i < ROOMS_READY, ok = ready && !has && s.embers >= ROOM_PRICE[i];
-    box(36, y, 248, 20, ok ? "#3a3450" : "#262233", ok ? "#ffe066" : "#3a3450");
-    text(ROOM_NAMES[i], 44, y + 6, has || ok ? "#efeaff" : "#8f88ab");
-    text(has ? "acquise" : ready ? String(ROOM_PRICE[i]) : `${ROOM_PRICE[i]} · bientôt`, 276, y + 6, has ? "#7be08a" : ok ? "#ffe066" : "#8f88ab", "right");
+  text("Boutique", 44, 30, "#ffe066", "left", 11);
+  bitmap(ICONS.ember, 222, 31, "#ffb057"); text(String(s.embers), 234, 31, "#ffb057");
+  tab(36, "Pièces", !shopPage); tab(162, "Objets", !!shopPage);
+  const n = shopPage ? ITEMS.length : ROOM_NAMES.length - 1;
+  for (let i = 0; i < n; i++) {
+    const y = 64 + i * 19, r = i + 1, has = shopPage ? hasItem(i) : owns(r), open = shopPage ? itemOpen(i) : r < ROOMS_READY;
+    const price = shopPage ? ITEMS[i][1] : ROOM_PRICE[r], ok = open && !has && s.embers >= price;
+    box(36, y, 248, 17, ok ? "#3a3450" : "#262233", ok ? "#ffe066" : "#3a3450");
+    text(shopPage ? ITEMS[i][0] : ROOM_NAMES[r], 44, y + 4, has || ok ? "#efeaff" : "#8f88ab");
+    text(has ? (shopPage ? "acquis" : "acquise") : open ? String(price) : shopPage ? ITEMS[i][2] : "bientôt", 276, y + 4, has ? "#7be08a" : ok ? "#ffe066" : "#8f88ab", "right");
   }
-  text("(touchez une pièce, ou ailleurs pour fermer)", 160, 186, "#544c73", "center", 8);
+  text("(touchez une ligne, ou ailleurs pour fermer)", 160, 186, "#544c73", "center", 8);
 }
 
 const fam = { marine: load1("family/marine.png"), ondine: load1("family/ondine.png"), iansa: {} };
@@ -518,7 +654,7 @@ for (const a of ["baby", "young", "adult", "elder"]) fam.iansa[a] = load1(`famil
 if (ME && !Companions.intact(ME)) Character.apply(img, fam, ME.character);
 const LEFT = 56, RIGHT = 264, OUT_L = -60, OUT_R = 380, MARINE = 0, ONDINE = 1;
 const P = { STAND: 0, BLINK: 1, WALK_A: 2, WALK_B: 3, WAVE: 4, CHEER: 5, M_READ_A: 6, M_READ_B: 7, M_PET: 10, O_LAUGH_A: 6, O_LAUGH_B: 7, O_DANCE_A: 8, O_DANCE_B: 9, O_DANCE_C: 10, O_PET: 13 };
-const IAN_ROW = { idle: 0, runR: 1, runL: 2, attention: 3, happy: 4, look: 5, sleep: 6, purr: 7, groom: 7 };
+const IAN_ROW = { idle: 0, runR: 1, runL: 2, attention: 3, happy: 4, look: 5, sleep: 6, purr: 7, groom: 8 };
 let visit = null;
 
 const COUCH_X = 96, COUCH_UP = 32;
@@ -705,6 +841,7 @@ function draw(now) {
 
   const DECORS = draw.decors || (draw.decors = Decor.rooms(DECOR_CHOICES));
   Decor.paint(g, DECORS[room] || DECORS[0], dim, night, (r, gr, b) => skyAt(night ? 0 : hourNow(), r, gr, b));
+  drawAndre();
   for (const m of s.marks) { g.fillStyle = "#3a2a26"; g.fillRect(64 + m.x + 40, FLOOR - 8, 22, 4); g.fillRect(64 + m.x + 44, FLOOR - 10, 14, 8); }
 
   if (!s.powered) {
@@ -796,6 +933,8 @@ function draw(now) {
     box(2 + i * 63.5, BAR + 3, 61.5, 26, on ? "#7a45d6" : "#3a3450", "#544c73");
     text(label, 2 + i * 63.5 + 31, BAR + 11, "#efeaff", "center");
   });
+  drawBug();
+  if (canBook()) { box(BOOK.x, BOOK.y, BOOK.w, BOOK.h, "#3a3450", "#7be08a"); bitmap(BOOK_ICON, BOOK.x + 6, BOOK.y + 5, "#7be08a", 2); }
   if (canClean()) { box(BROOM.x, BROOM.y, BROOM.w, BROOM.h, "#3a3450", "#ffe066"); bitmap(ICONS.broom, BROOM.x + 6, BROOM.y + 5, "#ffe066", 2); }
   if (canScold()) {
     const dy = Math.round(Math.sin(now / 140) * 2);
@@ -840,6 +979,7 @@ function draw(now) {
     box(196, 178, 86, 18, "#3a3450", "#ffe066"); text("Boutique", 239, 183, "#ffe066", "center");
   }
   if (menu === "shop") drawShop();
+  if (menu === "zoo") drawZoo();
   if (canRoam() && myRooms().length > 1) {
     box(2, 86, 14, 26, "#3a3450", "#544c73"); text("<", 9, 94, "#efeaff", "center");
     box(304, 86, 14, 26, "#3a3450", "#544c73"); text(">", 311, 94, "#efeaff", "center");
@@ -858,7 +998,7 @@ function frame(now) {
     Pet.tick(dt, speed);
     updateVisit(dt);
     updateCouch(dt);
-    updateRooms(dt);
+    updateRooms(dt); updateBugs(dt); updateAndre(dt);
     if (s.next && s.actT <= 0.05) { Pet.do(s.next, 1.6, "Fwoosh !"); s.next = null; }
   }
   animT += dt * 1000;
@@ -885,6 +1025,7 @@ cv.addEventListener("pointerup", e => {
   if (!Pet.s.powered || (moved > 8 && !game)) return;
   if (menu === "info") { menu = p.x >= 192 && p.x < 288 && p.y >= 174 && p.y < 200 ? "shop" : null; return; }
   if (menu === "shop") return shopTap(p);
+  if (menu === "zoo") return zooTap(p);
   if (Pet.busy() && !game) { menu = null; if (Pet.s.act === "ashes") Pet.s.actT = Math.min(Pet.s.actT, 0.8); return; }
   if (game) { Games[game.type].tap(game, p); return; }
   if (menu === "games") {
@@ -903,6 +1044,8 @@ cv.addEventListener("pointerup", e => {
     if (p.y > 156 && p.y < 194 && i >= 0 && i < 2) Pet[CARES[i][2]]();
     menu = null; return;
   }
+  if (canRoam() && (bugTap(p) || andreTap(p))) return;
+  if (canBook() && p.x < BOOK.x + BOOK.w + 6 && p.y >= BOOK.y - 4 && p.y < BOOK.y + BOOK.h + 6) { menu = "zoo"; return; }
   if (canRoam() && myRooms().length > 1 && p.y >= 78 && p.y < 120 && (p.x < 22 || p.x >= 298)) return roomArrow(p.x < 22 ? -1 : 1);
   if (canClean() && p.x >= BROOM.x - 4 && p.x < BROOM.x + BROOM.w + 6 && p.y >= BROOM.y - 6 && p.y < BROOM.y + BROOM.h + 6) {
     const m = Pet.s.marks[Pet.s.marks.length - 1];

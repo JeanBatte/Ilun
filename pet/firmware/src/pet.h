@@ -26,6 +26,7 @@ static const StageMod MODS[4] = {{2.0f, 1.3f, 1.4f, 1.2f, 0.6f, 1.3f}, {1.2f, 1.
 
 static inline float rnd() { return random(0, 100000) / 100000.0f; }
 static inline float rnd(float a, float b) { return a + rnd() * (b - a); }
+enum Item : uint8_t { I_CRATE, I_LITTER, I_TOY, I_FEEDER, I_FLAP, ITEM_COUNT };
 static inline float clampf(float v, float a = 0, float b = 100) { return v < a ? a : v > b ? b : v; }
 #define PICK(...) ([]() -> const char * { static const char *const o[] = {__VA_ARGS__}; return o[random(sizeof(o) / sizeof(o[0]))]; }())
 
@@ -102,6 +103,7 @@ class Pet {
   const StageMod &mod() const { return MODS[stage()]; }
   void learn(Trait t, float d) { s.tr[t] = clampf(s.tr[t] + d * mod().learn, 0, 1); }
   void school(float d) { s.disc = clampf(s.disc + d * max(0.5f, mod().learn)); }
+  bool has(uint8_t i) const { return s.items & (1 << i); }
   bool busy() const { return act == A_BURN || act == A_ASHES; }
   void say(const char *text, float t = 2.6f) { strlcpy(bubble, text, sizeof(bubble)); bubbleT = t; }
   void phase(Act a, float t, const char *text = nullptr) { act = a; actT = t; if (text) say(text, min(t + 0.4f, 3.2f)); }
@@ -136,9 +138,9 @@ class Pet {
     if (s.iAge / 3600 >= REBIRTH_H) { s.iAge = 0; iNew = true; }
     s.age += dt * speed; s.total += dt * speed; s.lastTouch += dt * speed; prevTouch = s.lastTouch; deedT += dt; desk += dt * speed; surT -= dt; if (act != A_SLEEP) visT -= dt;
     pets = max(0.0f, pets - dt / 6);
-    s.sat = clampf(s.sat - h * 9 * m.hun * (1 + 0.6f * s.tr[GREEDY]) * (asleep ? 0.5f : 1), 8);
+    s.sat = clampf(s.sat - h * 9 * m.hun * (1 + 0.6f * s.tr[GREEDY]) * (asleep ? 0.5f : 1), has(I_FEEDER) ? 40 : 8);
     s.ene = clampf(s.ene + h * (asleep ? 80 : -6 * m.tire * (1 + 0.4f * s.tr[PLAYFUL]) * (s.sick ? 1.5f : 1)));
-    s.cle = clampf(s.cle - h * 4);
+    s.cle = clampf(s.cle - h * 4, has(I_LITTER) ? 45 : 0);
     float target = 62 + (s.bond - 50) * 0.3f;
     if (s.sat < 30) target -= 12;
     if (s.ene < 20) target -= 6;
@@ -392,10 +394,10 @@ class Pet {
   void played(int score) {
     s.moo = clampf(s.moo + 5 + score * 2); s.ene = clampf(s.ene - 8); s.bond = clampf(s.bond + 1 + score * 0.3f);
     learn(PLAYFUL, 0.015f);
-    if (dGames < 3) { dGames++; earn(constrain(5 + score * 2, 5, 20)); }
+    if (dGames < 3) { dGames++; earn(lroundf(constrain(5 + score * 2, 5, 20) * (has(I_TOY) ? 1.1f : 1))); }
     go(A_HAPPY, 2, score >= 6 ? "Trop fort !!" : score >= 3 ? "Encore !" : "C'était chouette !");
   }
-  void breathed() { if (dBreath < 2) { dBreath++; earn(15); } s.moo = clampf(s.moo + 6); s.bond = clampf(s.bond + 1); desk = 0; go(A_PURR, 3, "On est bien, là."); }
+  void breathed() { if (dBreath < 2) { dBreath++; earn(has(I_TOY) ? 17 : 15); } s.moo = clampf(s.moo + 6); s.bond = clampf(s.bond + 1); desk = 0; go(A_PURR, 3, "On est bien, là."); }
   void wash() {
     float scared = s.tr[FEARFUL];
     touched();

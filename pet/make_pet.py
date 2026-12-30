@@ -232,7 +232,7 @@ def eye_cells(x0, y0, look, blink):
 
 def cat(dy=0.0, squash_k=0.0, look=(0, 0), blink=0.0, mouth="smile",
         wing_l=0.0, wing_r=0.0, tail_a=0.0, arm_l=0.0, arm_r=0.0,
-        head_tilt=0.0, head_dy=0.0, lean=0.0, ears=0.0, feet=(0, 0), flip=False):
+        head_tilt=0.0, head_dy=0.0, lean=0.0, ears=0.0, feet=(0, 0), flip=False, paw=None, tongue=False):
     f = Frame()
     last = (mirror_x,) if flip else ()
     body = chain(squash(1 + 0.08 * squash_k, 1 - 0.12 * squash_k, 96, 196),
@@ -278,7 +278,7 @@ def cat(dy=0.0, squash_k=0.0, look=(0, 0), blink=0.0, mouth="smile",
     for y, w in ((cy - 6, rx / 3), (cy + 4, rx * 4 / 9), (cy + 14, rx / 3)):
         f.fill(mask_line(P([(96 - w, y), (96 + w, y)]), 1.9), RIM)
 
-    for ang, pre in ((arm_l, ()), (arm_r, (mirror_x,))):
+    for ang, pre in ((arm_l, ()), (arm_r, (mirror_x,)))[1 if paw else 0:]:
         f.part(mask_poly(P(ellipse(100 - rx, cy, 8 * k, 14 * k), rot(ang, 104 - rx, cy - 14 * k), *pre)), FUR)
 
     H = lambda pts, pre=(): P(pts, *pre, t=head)
@@ -328,6 +328,12 @@ def cat(dy=0.0, squash_k=0.0, look=(0, 0), blink=0.0, mouth="smile",
         whisk = [(12, 25), (13, 25), (12, 27), (13, 27)] + ([(11, 24), (11, 28)] if ST["grey"] else [])
         f.dots(whisk, WHISK, head)
         f.dots(flip_cells(whisk), WHISK, head)
+    if tongue and sp != "bird":
+        f.dots([(22, 29), (23, 29), (22, 30)], PINK, head, (23, 26))
+    if paw:
+        tip = P([paw], t=head)[0]
+        f.part(mask_line(P([(104 - rx, cy - 8 * k)]) + [tip], 7 * k), FUR)
+        f.part(mask_poly(P(ellipse(paw[0], paw[1], 9 * k, 8 * k), t=head)), FUR)
     return f
 
 def sheet():
@@ -478,6 +484,14 @@ def extras():
         [cat(mouth="open", wing_l=10, wing_r=10, squash_k=0.3),
          cat(mouth="open", wing_l=24, wing_r=24, head_dy=-2),
          cat(mouth="open", wing_l=18, wing_r=18, head_dy=-1, blink=0.6)],
+        [cat(blink=2, head_tilt=-3, paw=(74, 128), tail_a=4),
+         cat(blink=2, head_tilt=-5, paw=(80, 120), tongue=True, tail_a=6),
+         cat(blink=2, head_tilt=-5, paw=(79, 117), tongue=True, tail_a=8),
+         cat(blink=2, head_tilt=-5, paw=(80, 120), tongue=True, tail_a=6),
+         cat(blink=2, head_tilt=-2, paw=(70, 108), tail_a=2, ears=0.3),
+         cat(blink=2, head_tilt=3, paw=(64, 90), tail_a=-4, ears=0.6),
+         cat(blink=2, head_tilt=5, paw=(62, 72), tail_a=-8, ears=0.8),
+         cat(blink=2, head_tilt=1, paw=(68, 100), tail_a=-2, ears=0.4)],
     ]
 
 def write_png(path, rows, scale=1):

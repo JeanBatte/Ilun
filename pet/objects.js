@@ -8,5 +8,9 @@ const OBJ = {
   butterfly2: ["....o.o....", ".....w.....", ".lllLwLlll.", "lLLLlwlLLLl", ".lLLl.lLLl.", "..ll...ll.."],
   ball: ["..aaa..", ".aayaa.", "aayyyaa", "aaywyaa", "aayyyaa", ".aayaa.", "..aaa.."],
   tea: ["..w.w....", "...w.w...", "ooooooo..", "oyyyyyooo", "oyyyyyo.o", "oyyyyyooo", ".oyyyo...", "..ooo...."],
+  turtle1: ["......oooooo....", "....ooGGgGGGoo..", "...oGGgGGGgGGGo.", ".oooGgGGgGGGgGGo", "osesoGGGGgGGGGGo", "ossssoooooooooo.", ".ooo.oso...oso..", ".....ooo...ooo.."],
+  turtle2: ["......oooooo....", "....ooGGgGGGoo..", "...oGGgGGGgGGGo.", ".oooGgGGgGGGgGGo", "osesoGGGGgGGGGGo", "ossssoooooooooo.", ".ooo..oso.oso...", "......ooo.ooo..."],
+  turtle_hide: ["................", "................", "......oooooo....", "....ooGGgGGGoo..", "...oGGgGGGgGGGo.", "...oGgGGgGGGgGGo", "...oGGGGGgGGGGGo", "....ooooooooooo."],
+  strawberry: ["..GsG..", ".GGGGG.", ".orrro.", "orrwrro", "orrrrro", "orwrrro", ".orrro.", "..ooo.."],
   heart: [".pp.pp.", "pwppppp", "ppppppp", ".ppppp.", "..ppp..", "...p..."],
 };

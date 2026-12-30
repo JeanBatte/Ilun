@@ -57,7 +57,7 @@ const Character = (() => {
       for (let r = 0; r < rows; r++) g.drawImage(src, 0, (row + r) * 69, 512, 69, 0, r * 208, 1536, 207);
       return cv;
     };
-    for (const s of STAGES) cat(cfg, s).then(c => { img[s] = { b: cut(c, 0, 11), x: cut(c, 11, 6) }; });
+    for (const s of STAGES) cat(cfg, s).then(c => { img[s] = { b: cut(c, 0, 11), x: cut(c, 11, 7) }; });
     fig(cfg, 0).then(c => { fam.marine = c; });
     fig(cfg, 1).then(c => { fam.ondine = c; });
     return cfg;
