@@ -40,6 +40,9 @@ Written and installed on the prototype, but not yet seen working on real hardwar
 - sounds on the speaker connector
 - backup of the companion to a microSD card
 - weather, seasons, birthdays, the album and the night light on the device, and the settings page served by the device
+- English on the device screen, the companion's own name in its sentences, and the code that opens the settings page
+- several remembered Wi-Fi networks, and birthday reminders ahead of the day
+- the Android and Windows apps, which have been built but not yet tried on a phone or a PC
 - the gift and the two player game between two devices (needs a second board)
 
 ### To do
@@ -47,17 +50,17 @@ Written and installed on the prototype, but not yet seen working on real hardwar
 Good places to start if you want to contribute:
 
 - sending the visitor's artwork between devices, so companions of different species see each other as they are
-- using the companion's name in the on-screen text, which still says Ilun
+- the same English texts and companion name in the simulator, which still speaks French and says Ilun
 - loading a companion designed in the creator onto a device (today the firmware ships with one built-in character)
 - accounts, so a companion follows you between browsers and devices
-- English and other languages for the on-screen text
+- other languages for the on-screen text: add a column to `pet/i18n.py`
 - a printable case (a first design exists, not yet printed)
 
 Design rules that shaped everything:
 
 - Always positive. The companion is never sad for long, never punished, and never dies. When it gets very old it is simply reborn.
 - Surprises stay surprises. Part of the fun is discovering what it does, so rare events are deliberately not listed here. Read `pet.h` if you want spoilers.
-- The on-screen language is French. Code, file names and this documentation are in English.
+- The on-screen language is French, with English as a choice on the device. Code, file names and this documentation are in English.
 
 This is a working prototype built for one household. It is shared so that anyone interested can pick it up, adapt it or build on it.
 
@@ -74,7 +77,7 @@ This is a working prototype built for one household. It is shared so that anyone
 | Family | A second cat and two human characters drop by for short scenes, at least once every 30 to 60 minutes awake |
 | Friends | With the travel crate, a companion can travel to a nearby device, stay a few minutes and come back. The host can stroke the visitor, share a snack or play ball with it. Both keep memories of the visit and bring them up later on their own |
 | Outside | With a town set in the settings, the windows and the garden show the real weather, and the companion comments on it. The garden and the length of the day follow the seasons. |
-| Dates | Birthdays entered in the settings, and a few feast days, are celebrated on the day. |
+| Dates | Birthdays entered in the settings, and a few feast days, are celebrated on the day. A birthday is also announced on the Monday of its week, then the morning and the evening before. |
 | Album | A page that keeps the good moments: new rooms, first meetings, finds in the garden. |
 | Night light | An option that dims the screen at night and lets the back LED breathe slowly. A touch wakes the screen. |
 | Claude Code | The companion shows when Claude is working, waiting for you or done, with speech bubbles and a glow on the back LED: a violet pulse while Claude works, an amber blink while it waits for you |
@@ -141,9 +144,15 @@ The first four have been tested on the prototype. See [Where things stand](#wher
 
 ### Settings page
 
-Once the board is on your Wi-Fi, open `http://ilun.local` from a phone or a computer on the same network. Android phones often cannot find `.local` names: use the board's IP address instead. The page sets the companion's name, the names of its two humans, the town used for the weather, birthdays and the night light. Nothing is protected by a password, so keep the board on a network you trust.
+Once the board is on your Wi-Fi, open `http://ilun.local` from a phone or a computer on the same network. Android phones often cannot find `.local` names: use the board's IP address instead. The page sets the companion's name, the names of its two humans, the town used for the weather, birthdays and the night light. The page also sets the language, French or English, and lets you remove a line from the album.
+
+The page opens with a four digit code shown on the device, in the Wi-Fi panel, next to the address to type. The code changes at every start, and again after five wrong tries, which also close the page for a minute. This keeps a guest on your network from changing things by accident. It is not strong security: the page is plain HTTP, so keep the board on a network you trust.
 
 The town is turned into coordinates by your browser and stored rounded to two decimals. The board then asks [Open-Meteo](https://open-meteo.com/) for the current weather every half hour. No town, no request.
+
+### Wi-Fi networks
+
+The device remembers up to four networks, for example home, the office and a phone's hotspot. At start it looks for the ones in range and joins the strongest. If the network is lost for a while, it looks again. Add a network from the Wi-Fi panel on the screen, with "Add a network": the setup page and Bluetooth both work, as for the first one. The settings page lists the remembered networks and can forget one.
 
 ### Visits between devices
 
@@ -189,6 +198,28 @@ The protocol is one text line per message, identical over serial (115200 baud) a
 | `WX 3`, `SEASON 0`, `DATE 25 12` | Full build: force the weather (0 clear to 5 storm), the season (0 winter to 3 autumn) or the day, to try them out. `WX -1`, `SEASON -1` and `DATE 0` go back to normal |
 
 Anything able to send these lines can drive the companion, so the link is easy to adapt to other tools.
+
+## The apps
+
+The same site is wrapped as an Android app and a Windows app. They are on the [releases page](https://github.com/JeanBatte/Ilun/releases).
+
+| File | What it is |
+| --- | --- |
+| `Ilun-x.y.z.apk` | Android 8 or later. A test build signed with a debug key, to install by hand. |
+| `Ilun-x.y.z.exe` | Windows, 64 bit, portable: one file, nothing to install. Not signed, so Windows asks before running it. |
+
+Both hold the creator, the simulator and a "My devices" section. That section sends a Wi-Fi network to a device over Bluetooth, with the companion's name and language if you wish, and opens the settings page of a device that is already on the network.
+
+To build them, with Node, a JDK and the Android SDK installed:
+
+```bash
+cd app
+npm install
+npm run android
+npm run windows
+```
+
+`npm run desktop` opens the desktop app without packaging it. The Android project is generated in `app/android` and is not tracked.
 
 ## The website
 
@@ -242,6 +273,7 @@ All artwork is generated by Python scripts using only the standard library. Ther
 | `editor.py` | The recolourable sheets used by the creator (takes several minutes) |
 | `sheet.py` | Contact sheets of the rooms, for visual checks |
 | `logo/logo.py`, `logo/akazias.py` | The logo and the boot screen |
+| `i18n.py` | The French to English phrase table of the firmware (`i18n_table.h`), to run after changing a sentence |
 
 Run them with `python3 -I` from the `pet` directory. Preview images go to `pet/previews/`, which is not tracked.
 
@@ -257,6 +289,7 @@ pet/
   logo/            Logo sources and renders
   *.html *.js      The website
   *.py             The art pipeline
+app/               Android and Windows wrappers around the website
 ```
 
 ## License

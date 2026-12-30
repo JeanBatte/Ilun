@@ -25,7 +25,7 @@
   .box { background: #1b1926; border: 1px solid #2f2a40; border-radius: 12px; padding: 16px 18px; }
   .box p:last-child { margin-bottom: 0; }
   .box strong { color: #efeaff; }
-  input { font: inherit; background: #262233; color: #efeaff; border: 1px solid #544c73; border-radius: 8px; padding: 7px 10px; margin-top: 4px; width: 200px; max-width: 100%; }
+  input, select { font: inherit; background: #262233; color: #efeaff; border: 1px solid #544c73; border-radius: 8px; padding: 7px 10px; margin-top: 4px; width: 200px; max-width: 100%; }
   label { font-size: 13px; color: #a79fc6; }
 </style>
 </head>
@@ -37,13 +37,24 @@
 
   <h2>Mes appareils</h2>
   <div class="box">
-    <p><strong>Installer un appareil par Bluetooth.</strong> Sur l'appareil, ouvrez « i », « Wi-Fi », puis « Régler le Wi-Fi » (ou appuyez 3 secondes sur le bouton au dos). Un code à six chiffres s'affiche.</p>
+    <p><strong>Installer un appareil par Bluetooth.</strong> Sur l'appareil, ouvrez « i », « Wi-Fi », puis « Régler le Wi-Fi » ou « Ajouter un réseau » (ou appuyez 3 secondes sur le bouton au dos). Un code à six chiffres s'affiche.</p>
     <form id="ble" class="row" style="align-items: end; margin: 12px 0">
-      <label>Wi-Fi de la maison<br><input id="ssid" maxlength="32" autocapitalize="off" autocomplete="off" required></label>
+      <label>Réseau Wi-Fi<br><input id="ssid" maxlength="32" autocapitalize="off" autocomplete="off" required></label>
       <label>Mot de passe du Wi-Fi<br><input id="pass" type="password" maxlength="63" autocomplete="off"></label>
+      <label id="code-box" hidden>Code affiché sur l'appareil<br><input id="code" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <label>Nom du compagnon (facultatif)<br><input id="pet-name" maxlength="11" autocomplete="off"></label>
+      <label>Langue de l'appareil<br><select id="pet-lang"><option value="">Ne pas changer</option><option value="0">Français</option><option value="1">English</option></select></label>
       <button class="go">Envoyer à l'appareil</button>
     </form>
-    <p id="ble-state">Le mot de passe va directement de cette page à l'appareil, par une liaison chiffrée. Il n'est enregistré nulle part ailleurs.</p>
+    <p id="ble-state">Le mot de passe va directement d'ici à l'appareil, par une liaison chiffrée. Il n'est enregistré nulle part ailleurs. L'appareil retient jusqu'à quatre réseaux et rejoint le plus proche.</p>
+  </div>
+  <div class="box" style="margin-top: 14px">
+    <p><strong>Régler un appareil déjà relié.</strong> Son adresse et le code de la page s'affichent sur l'appareil : « i », puis « Wi-Fi ». Le téléphone ou l'ordinateur doit être sur le même réseau.</p>
+    <form id="open" class="row" style="align-items: end; margin: 12px 0">
+      <label>Adresse de l'appareil<br><input id="addr" placeholder="192.168.1.20" inputmode="decimal" autocapitalize="off" autocomplete="off" required></label>
+      <button class="go">Ouvrir les réglages</button>
+    </form>
+    <p>Nom, langue, proches, ville pour la météo, anniversaires, veilleuse, album et réseaux retenus se règlent sur cette page.</p>
     <p>Choisir quel compagnon habite l'appareil viendra ensuite ; un compagnon vit à un seul endroit à la fois.</p>
   </div>
 
@@ -94,25 +105,61 @@ function render() {
 }
 render();
 
-const BLE = { service: "494c554e-0001-4c61-626f-000000000001", wifi: "494c554e-0002-4c61-626f-000000000001", state: "494c554e-0003-4c61-626f-000000000001" };
+const BLE = { service: "494c554e-0001-4c61-626f-000000000001", wifi: "494c554e-0002-4c61-626f-000000000001", state: "494c554e-0003-4c61-626f-000000000001", conf: "494c554e-0004-4c61-626f-000000000001" };
 const state = t => { document.getElementById("ble-state").textContent = t; };
-if (!navigator.bluetooth) state("Ce navigateur ne sait pas utiliser le Bluetooth (c'est le cas sur iPhone). Utilisez Chrome sur ordinateur ou sur Android, ou bien la page de réglage de l'appareil.");
+const phone = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.BluetoothLe, desktop = window.ilunDesktop;
+const hex = t => Array.from(new TextEncoder().encode(t), b => b.toString(16).padStart(2, "0")).join("");
+if (desktop) document.getElementById("code-box").hidden = false;
+if (!phone && !navigator.bluetooth) state("Ce navigateur ne sait pas utiliser le Bluetooth (c'est le cas sur iPhone). Utilisez l'application, Chrome sur ordinateur ou sur Android, ou bien la page de réglage de l'appareil.");
+
+async function bleSend(parts) {
+  if (phone) {
+    await phone.initialize({ androidNeverForLocation: true });
+    state("Choisissez « Ilun » dans la liste qui s'ouvre…");
+    const { deviceId } = await phone.requestDevice({ services: [BLE.service] });
+    state("Liaison en cours… Si on vous demande un code, c'est celui affiché sur l'appareil.");
+    await phone.connect({ deviceId, timeout: 20000 });
+    try { await phone.createBond({ deviceId }); } catch (err) {}
+    for (const [characteristic, text, needed] of parts) {
+      try { await phone.write({ deviceId, service: BLE.service, characteristic, value: hex(text) }); } catch (err) { if (needed) throw err; }
+    }
+    try { await phone.disconnect({ deviceId }); } catch (err) {}
+    return;
+  }
+  if (desktop) desktop.code(document.getElementById("code").value.trim());
+  state("Recherche de l'appareil…");
+  const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE.service] }] });
+  state("Liaison en cours… Si on vous demande un code, c'est celui affiché sur l'appareil.");
+  const service = await (await device.gatt.connect()).getPrimaryService(BLE.service);
+  for (const [uuid, text, needed] of parts) {
+    try { await (await service.getCharacteristic(uuid)).writeValue(new TextEncoder().encode(text)); } catch (err) { if (needed) throw err; }
+  }
+  device.gatt.disconnect();
+}
+
 document.getElementById("ble").onsubmit = async e => {
   e.preventDefault();
-  if (!navigator.bluetooth) return;
+  if (!phone && !navigator.bluetooth) return;
   const ssid = document.getElementById("ssid").value.trim(), field = document.getElementById("pass");
+  const name = document.getElementById("pet-name").value.trim(), lang = document.getElementById("pet-lang").value;
+  const conf = [name && "n=" + name, lang && "l=" + lang].filter(Boolean).join("\n");
   try {
-    state("Choisissez « Ilun » dans la liste qui s'ouvre…");
-    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE.service] }] });
-    state("Liaison en cours… Si on vous demande un code, c'est celui affiché sur l'appareil.");
-    const service = await (await device.gatt.connect()).getPrimaryService(BLE.service);
-    await (await service.getCharacteristic(BLE.wifi)).writeValue(new TextEncoder().encode(ssid + "\n" + field.value));
+    await bleSend([...(conf ? [[BLE.conf, conf, false]] : []), [BLE.wifi, ssid + "\n" + field.value, true]]);
     field.value = "";
-    state("C'est envoyé. Regardez l'écran de l'appareil : il rejoint le Wi-Fi.");
-    device.gatt.disconnect();
+    state("C'est envoyé. Regardez l'écran de l'appareil : il rejoint le Wi-Fi et affiche son adresse dans « i », « Wi-Fi ».");
   } catch (err) {
-    state(err.name === "NotFoundError" ? "Aucun appareil choisi. Vérifiez qu'il affiche bien l'écran de réglage du Wi-Fi." : "La liaison n'a pas abouti (" + err.message + "). Vous pouvez réessayer.");
+    state(err.name === "NotFoundError" || /cancel/i.test(err.message || "") ? "Aucun appareil choisi. Vérifiez qu'il affiche bien l'écran de réglage du Wi-Fi." : "La liaison n'a pas abouti (" + (err.message || err) + "). Vous pouvez réessayer.");
   }
+};
+
+const addr = document.getElementById("addr");
+addr.value = localStorage.getItem("ilun-device") || "";
+document.getElementById("open").onsubmit = e => {
+  e.preventDefault();
+  const host = addr.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!/^[a-z0-9.-]+$/i.test(host)) return;
+  localStorage.setItem("ilun-device", host);
+  window.open("http://" + host + "/", "_blank");
 };
 </script>
 </body>

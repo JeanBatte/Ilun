@@ -1,0 +1,39 @@
+{
+  "name": "ilun-app",
+  "version": "0.1.0",
+  "description": "Ilun companion app: creator, simulator and device setup",
+  "license": "MIT",
+  "private": true,
+  "main": "desktop/main.js",
+  "scripts": {
+    "www": "node build-www.js",
+    "android": "node build-www.js && cap sync android && node patch-android.js && python3 icon.py && cd android && ./gradlew assembleDebug",
+    "desktop": "node build-www.js && electron .",
+    "windows": "node build-www.js && electron-builder --win portable --x64"
+  },
+  "build": {
+    "appId": "com.akaziasit.ilun",
+    "productName": "Ilun",
+    "files": [
+      "desktop/**",
+      "www/**",
+      "icon.png"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "signAndEditExecutable": false
+    }
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^9.0.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  }
+}

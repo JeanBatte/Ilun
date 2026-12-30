@@ -1,0 +1,7 @@
+{
+  "appId": "com.akaziasit.ilun",
+  "appName": "Ilun",
+  "webDir": "www",
+  "backgroundColor": "#15131c",
+  "android": { "backgroundColor": "#15131c" }
+}
