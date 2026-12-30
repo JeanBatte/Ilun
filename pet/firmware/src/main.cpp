@@ -1082,6 +1082,13 @@ void drawScene(uint32_t now) {
     for (uint16_t i = 0; i < DECOR_N[room] && zoneN < 12; i++) {
       Rc d;
       memcpy_P(&d, &DECORS[room][i], sizeof(d));
+      if (d.mode == 0 && d.w >= 4) for (int z = 0; z < zoneN; z++) {
+        int16_t *q = zone[z];
+        if (d.y > q[1] || d.y + d.h < q[1] + q[3] || d.x >= q[0] + q[2] || d.x + d.w <= q[0]) continue;
+        if (d.x > q[0]) q[2] = d.x - q[0];
+        else if (d.x + d.w < q[0] + q[2]) { q[2] -= d.x + d.w - q[0]; q[0] = d.x + d.w; }
+        else q[2] = 0;
+      }
       if (d.mode != 1) continue;
       zone[zoneN][0] = d.x; zone[zoneN][1] = max<int>(d.y, 19); zone[zoneN][2] = d.w; zone[zoneN][3] = min<int>(d.y + d.h, FLOOR) - zone[zoneN][1]; zoneN++;
     }

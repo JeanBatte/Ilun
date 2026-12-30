@@ -128,7 +128,7 @@ void drawSky(uint32_t now, const int16_t zone[12][4], uint8_t zoneN) {
   if (k >= WX_RAIN) for (int z = 0; z < zoneN; z++) {
     int x = zone[z][0], y = zone[z][1], w = zone[z][2], h = zone[z][3];
     if (w < 3 || h < 6 || y >= yo + BAND || y + h <= yo) continue;
-    int n = constrain(w * h / (garden ? 1400 : 200), 4, 48);
+    int n = constrain((w * h + (garden ? 700 : 100)) / (garden ? 1400 : 200), 1, 48);
     for (int i = 0; i < n; i++) {
       if (k == WX_SNOW) rect(x + (int)(i * 0.618f * w + z * 7 + sinf(T + i) * 3 + w) % w, y + (int)(T * 22 + i * 29.3f + z * 11) % (h - 1), 2, 2, TFT_WHITE);
       else { int rx = x + 2 + (int)(i * 0.618f * w + z * 7) % (w - 2), ry = y + (int)(T * 190 + i * 37.3f + z * 13) % (h - 5); rect(rx, ry, 1, 2, rgb(156, 196, 234)); rect(rx - 1, ry + 2, 1, 2, rgb(156, 196, 234)); rect(rx - 2, ry + 4, 1, 2, rgb(156, 196, 234)); }
