@@ -28,7 +28,10 @@ This is a working prototype built for one household. It is shared so that anyone
 | Care | Feeding, bath, herbal tea, praise, lights out, gentle discipline |
 | Games | Four mini-games played on the touchscreen |
 | House | Seven rooms bought with embers, the in-game currency earned by playing and caring; day and night versions follow the real time |
-| Family | A second cat and two human characters drop by for short scenes |
+| Shop | Besides rooms, five objects that each make life easier: a travel crate, a litter box, a toy, a kibble robot and a cat flap |
+| Garden | Small creatures pass through the garden from time to time. Tap one before it leaves and it joins a field notebook to complete, with a few very rare finds. Which ones is for you to discover |
+| Family | A second cat and two human characters drop by for short scenes, at least once every 30 to 60 minutes awake |
+| Friends | With the travel crate, a companion can travel to a nearby device, spend a moment there and come back; both keep a list of friends met |
 | Claude Code | The companion shows when Claude is working, waiting for you or done, with speech bubbles and a coloured glow on the back LED |
 | Connectivity | Wi-Fi setup from a captive portal or over Bluetooth, time from NTP, over-the-air firmware updates |
 
@@ -82,9 +85,17 @@ The `lab` and `lab_wifi` environments add features that are still experimental (
 - screen dimming in a dark room using the light sensor
 - sounds on the speaker connector
 - backup of the companion to a microSD card
-- two nearby devices discover each other over ESP-NOW and their companions visit
+- two nearby devices discover each other over ESP-NOW and their companions visit each other
 
 The first four have been tested on the prototype. Sounds, microSD backup and visits between devices are written but have not been tested on real hardware yet.
+
+### Visits between devices
+
+Each device broadcasts a short hello every 15 seconds with its companion's name. A companion that owns the travel crate can ask a neighbour for a visit, either on its own or from the Trips panel behind the crate button. The neighbour accepts if it is free, and declines politely if it is asleep, playing or busy.
+
+The traveller then leaves its own screen in the crate, appears on the other one for about 40 seconds, and comes home. The request carries the traveller's life stage and its 16 colour palette, so the host draws it with its true colours when both devices run the same species. With different species the host falls back to a stand-in, because a device only stores the artwork of its own companion.
+
+Both devices must be on the same Wi-Fi channel, which in practice means the same network. The device name is set with the `NAME` message of the link protocol.
 
 ## First start
 
@@ -114,6 +125,7 @@ The protocol is one text line per message, identical over serial (115200 baud) a
 | `C:wait` | Claude is waiting for the user |
 | `C:error` | Something needs attention |
 | `C:idle` | Nothing in progress |
+| `NAME Mochi` | Lab build: sets the name shown to other devices |
 
 Anything able to send these lines can drive the companion, so the link is easy to adapt to other tools.
 
@@ -131,6 +143,7 @@ Then open `http://localhost:8765`.
 | --- | --- |
 | `index.html` | Your companions, and Wi-Fi provisioning of a device over Web Bluetooth |
 | `simulator.html` | The device in the browser, with the same rules as the firmware |
+| `duo.html` | Two simulators side by side that talk to each other like two neighbouring devices, to try visits without hardware |
 | `editor.html` | The creator: species, colours, markings, the two human characters, room colours and furniture |
 
 Seven species are available: cat, dog, rabbit, mouse, bird, iguana and spider.
@@ -194,7 +207,9 @@ Not done yet, and good places to start if you want to contribute:
 - loading a companion designed in the creator onto a device (today the firmware ships with one built-in character)
 - accounts, so a companion follows you between browsers and devices
 - English and other languages for the on-screen text
-- testing sounds, microSD backup and device-to-device visits on hardware
+- testing sounds, microSD backup and device-to-device visits on hardware (visits work between two simulators)
+- sending the visitor's artwork between devices, so companions of different species see each other as they are
+- using the companion's name in the on-screen text, which still says Ilun
 - a printable case
 
 ## License
