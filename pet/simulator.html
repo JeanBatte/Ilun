@@ -11,6 +11,7 @@
   canvas { display: block; width: 640px; max-width: 100%; height: auto; aspect-ratio: 4 / 3; image-rendering: pixelated; border-radius: 6px;
            background: #000; touch-action: none; cursor: pointer; }
   .panel { max-width: 330px; }
+  body.embed { padding: 8px; gap: 0; overflow: hidden; } body.embed .panel { display: none; } body.embed .device { padding: 8px 8px 12px; border-radius: 14px; }
   .device { max-width: 100%; box-sizing: border-box; }
   @media (max-width: 720px) { body { padding: 10px; gap: 14px; } .device { padding: 8px 8px 12px; border-radius: 14px; } }
   h1 { font-size: 16px; margin: 0 0 4px; } h2 { font-size: 13px; margin: 18px 0 6px; color: #a79fc6; font-weight: 600; }
@@ -25,7 +26,7 @@
 <body>
 <div class="device"><canvas id="lcd" width="320" height="240"></canvas></div>
 <div class="panel">
-  <p><a href="index.html">← Mes compagnons</a> · <a id="edit" href="editor.html">Modifier</a></p>
+  <p><a href="index.html">← Mes compagnons</a> · <a id="edit" href="editor.html">Modifier</a> · <a href="duo.html">Voisins</a></p>
   <h1 id="title">Ilun : simulateur</h1>
   <p>L'écran fait 320 × 240, comme celui de la carte. Cliquez à la place du doigt : glissez sur le chat pour le caresser, touchez-le pour l'appeler.</p>
   <h2>Vitesse du temps</h2>
@@ -49,6 +50,8 @@
 <script>
 
 const ME = Companions.find(new URLSearchParams(location.search).get("c")) || Companions.find(Companions.FIRST) || Companions.all()[0];
+const QUERY = new URLSearchParams(location.search);
+if (QUERY.has("embed")) document.body.classList.add("embed");
 const NAME = (ME && ME.character.name) || "Ilun", DECOR_CHOICES = ME ? ME.decor : {};
 const named = t => t.replace(/Ilu+n/g, NAME);
 "use strict";
@@ -478,7 +481,7 @@ const myRooms = () => Pet.s.rooms.filter(r => r < ROOMS_READY).sort((a, b) => a 
 function goRoom(r, dir) { if (r === Pet.s.room || !owns(r) || slideDir) return; slideTo = r; slideDir = dir || (r > Pet.s.room ? 1 : -1); }
 function updateRooms(dt) {
   const s = Pet.s;
-  if (s.act === "sleep") day.sleep += dt * speed; else { if (day.sleep > 3600) Object.assign(day, { idle: 0, care: 0, claude: 0, games: 0, breath: 0 }); day.sleep = 0; }
+  if (s.act === "sleep") day.sleep += dt * speed; else { if (day.sleep > 3600) Object.assign(day, { idle: 0, care: 0, claude: 0, games: 0, breath: 0, trips: 0, guests: 0 }); day.sleep = 0; }
   if (s.powered && s.act !== "sleep" && (day.acc += dt) >= 60) { day.acc -= 60; if (day.idle < 240) { day.idle++; earn(1); } }
   if (s.room && !slideDir && (s.lightsOff || (s.act === "sleep" && !hasItem(I_FLAP)) || couch > 0)) s.room = 0;
   if (slideDir) {
@@ -698,6 +701,7 @@ const V = {
   dance: () => [P.O_DANCE_A, P.O_DANCE_C, P.O_DANCE_B, P.O_DANCE_C][Math.floor(visit.t * 3) % 4],
   reading: () => visit.t % 4.5 < 0.6 ? P.M_READ_B : P.M_READ_A,
   cat(a) { visit.cat = a; },
+  say(text, d = 2.6) { visit.catText = text; visit.catTextT = d; },
   ian(a) { visit.ian.act = a; },
   ianSay(text, d = 3) { visit.ian.text = text; visit.ian.textT = d; },
   ianWalk(x0, x1, t0, t1) {
@@ -710,7 +714,121 @@ const V = {
   },
 };
 
+const NET = "BroadcastChannel" in window ? new BroadcastChannel("ilun-now") : null;
+const MY_ID = (ME ? ME.id : "ilun") + "-" + Math.random().toString(36).slice(2, 7), TEST_CRATE = QUERY.has("crate");
+const CRATE = { x: 288, y: 122, w: 26, h: 24 };
+const peers = new Map();
+let asking = null, helloT = 0, autoT = 0;
+const hasCrate = () => hasItem(I_CRATE) || TEST_CRATE;
+const myLook = () => ({ cat: (ME ? ME.character : Character.DEFAULT).cat, stage: Pet.stage() });
+const near = () => [...peers.values()].filter(q => performance.now() - q.seen < 15000);
+const send = m => { if (NET && Pet.s.powered) NET.postMessage(Object.assign({ from: MY_ID, name: NAME }, m)); };
+const calm = () => canRoam() && !asking;
+const canTrip = () => hasCrate() && canRoam();
+function befriend(name) {
+  const list = (Pet.s.friends || []).filter(n => n !== name);
+  list.unshift(name); Pet.s.friends = list.slice(0, 8);
+}
+function goVisit(q) {
+  if (!hasCrate() || !calm()) return false;
+  asking = { to: q.id, name: q.name, t: 3 };
+  send({ t: "ask", to: q.id, look: myLook() });
+  Pet.do("look", 2, `Je vais voir ${q.name} ?`);
+  return true;
+}
+if (NET) NET.onmessage = e => {
+  const m = e.data;
+  if (!m || m.from === MY_ID || !Pet.s.powered) return;
+  if (m.t === "hello") { peers.set(m.from, { id: m.from, name: m.name, seen: performance.now() }); return; }
+  if (m.to !== MY_ID) return;
+  if (m.t === "ask") {
+    if (!calm() || !startVisit("_friend")) return send({ t: "no", to: m.from });
+    visit.guest = { name: m.name, x: -90, act: "idle", on: false, sheet: null, text: "", textT: 0, stage: m.look.stage };
+    Character.cat({ cat: m.look.cat }, m.look.stage).then(c => { if (visit && visit.guest) visit.guest.sheet = c; });
+    send({ t: "yes", to: m.from });
+  } else if (asking && m.from === asking.to) {
+    const who = asking; asking = null;
+    if (m.t === "yes" && startVisit("_trip")) visit.peer = who.name;
+    else Pet.do("look", 2.6, `${who.name} est occupé. Plus tard !`);
+  }
+};
+function updateNet(dt) {
+  if (!NET || !Pet.s.powered) return;
+  if ((helloT -= dt) <= 0) { helloT = 4; send({ t: "hello" }); }
+  if (asking && (asking.t -= dt) <= 0) { const who = asking; asking = null; Pet.do("look", 2.6, `${who.name} ne répond pas. Plus tard !`); }
+  const around = near();
+  if (!around.length || !hasCrate()) { autoT = 0; return; }
+  if (!autoT) autoT = rnd(60, 180);
+  if (calm() && (autoT -= dt) <= 0) { autoT = rnd(2400, 5400); goVisit(pick(around)); }
+}
+function drawTrips() {
+  const around = near().slice(0, 4), friends = Pet.s.friends || [];
+  box(30, 24, 260, 176, "#1c1a26", "#a884ef");
+  text("Voyages", 44, 30, "#ffe066", "left", 11);
+  if (!around.length) text("Aucun copain à portée pour l'instant.", 160, 66, "#8f88ab", "center");
+  around.forEach((q, i) => {
+    const y = 48 + i * 22;
+    box(36, y, 248, 20, "#3a3450", "#ffe066"); text(q.name, 44, y + 6, "#efeaff"); text("Rendre visite", 276, y + 6, "#ffe066", "right");
+  });
+  text("Amis rencontrés", 44, 142, "#a884ef");
+  text(friends.length ? friends.join(", ").slice(0, 38) : "personne encore", 44, 156, friends.length ? "#efeaff" : "#8f88ab");
+  text("(touchez un copain, ou ailleurs pour fermer)", 160, 186, "#544c73", "center", 8);
+}
+function tripsTap(p) {
+  const around = near().slice(0, 4), i = Math.floor((p.y - 48) / 22);
+  menu = null;
+  if (p.x >= 36 && p.x <= 284 && p.y >= 48 && i < around.length) goVisit(around[i]);
+}
+
 const VISITS = {
+  _trip(t) {
+    const home = 64 + Pet.s.x + 96, park = home + 76, away = 40, back = 3.2 + away;
+    visit.hideCat = t >= 1.7 && t < back + 1.4;
+    if (t < 1) visit.crate = 380 + (park - 380) * t;
+    else if (t < 1.9) visit.crate = park;
+    else if (t < 3.2) visit.crate = park + (380 - park) * (t - 1.9) / 1.3;
+    else if (t < back) visit.crate = null;
+    else if (t < back + 1) visit.crate = 380 + (park - 380) * (t - back);
+    else if (t < back + 1.9) visit.crate = park;
+    else visit.crate = park + (380 - park) * Math.min(1, (t - back - 1.9) / 1.3);
+    visit.away = t >= 3.2 && t < back;
+    if (V.at(0.2)) { V.cat("happy"); V.say(`En route chez ${visit.peer} !`, 1.5); }
+    if (V.at(1.7)) fx.push({ c: "h", x: park, y: FLOOR - 40, t: 1 });
+    if (V.at(back + 1.4)) { V.cat("happy"); fx.push({ c: "h", x: home, y: 96, t: 1.2 }); }
+    if (V.at(back + 3.2)) {
+      befriend(visit.peer);
+      Pet.s.moo = clamp(Pet.s.moo + 10); Pet.s.bond = clamp(Pet.s.bond + 1);
+      if ((day.trips || 0) < 3) { day.trips = (day.trips || 0) + 1; earn(10); }
+      visit.after = ["happy", 2.8, pick([`Je reviens de chez ${visit.peer} !`, `${visit.peer} te dit bonjour !`, "Quel beau voyage !"])];
+    }
+    return [back + 3.3, false];
+  },
+  _friend(t) {
+    const G = visit.guest, park = 30, stay = 40, leave = 3.4 + stay;
+    if (t < 3.4) visit.crate = null;
+    else if (t < 4.4) visit.crate = -40 + (park + 40) * (t - 3.4);
+    else if (t < leave + 2) visit.crate = park;
+    else visit.crate = park + (-60 - park) * Math.min(1, (t - leave - 2) / 1.2);
+    G.on = t >= 5 && t < leave + 1.6;
+    if (t >= 5 && t < 6.4) { G.x = park + (104 - park) * (t - 5) / 1.4; G.act = "runR"; }
+    else if (t < 9) G.act = "happy";
+    else if (t < leave) {
+      const k = Math.floor((t - 9) / 5) % 5;
+      G.act = ["look", "purr", "happy", "groom", "attention"][k];
+      V.cat(["happy", "look", "purr", "happy", "look"][k]);
+    }
+    else if (t < leave + 1.6) { G.x = 104 + (park - 104) * Math.min(1, (t - leave) / 1.4); G.act = "runL"; }
+    if (V.at(5)) { V.cat("attention"); V.say(`Oh ! ${G.name} !`, 2.4); }
+    if (V.at(7)) { G.text = pick(["Coucou !", "Je passais par là !", "Salut, toi !"]); G.textT = 2.6; V.cat("happy"); }
+    if (V.at(20)) { G.text = pick(["C'est joli chez toi.", "On est bien, ici.", "Tu as de la chance !"]); G.textT = 2.8; }
+    if (V.at(leave - 1.5)) { G.text = pick(["À bientôt !", "Je rentre. Merci !", "Viens me voir aussi !"]); G.textT = 2.6; V.cat("attention"); }
+    if (V.at(leave + 3)) {
+      befriend(G.name); Pet.s.moo = clamp(Pet.s.moo + 8);
+      if ((day.guests || 0) < 3) { day.guests = (day.guests || 0) + 1; earn(5); }
+      visit.after = ["happy", 2.4, pick([`${G.name} est super !`, "J'adore avoir de la visite."])];
+    }
+    return [leave + 3.3, 44];
+  },
   "Ondine dit bonjour"(t) {
     if (V.walk(ONDINE, OUT_L, LEFT + 14, 0, 1.6)) {} else if (t < 4) V.pose(ONDINE, P.WAVE); else if (t < 6.5) V.pose(ONDINE, V.laugh()); else V.walk(ONDINE, LEFT + 14, OUT_L, 6.5, 8.5);
     if (V.at(1.6)) { V.speak(ONDINE, pick(["Coucou Ilun !", "Iluuun ! C'est moi !", "Bonjour mon chat !"])); V.cat("attention"); }
@@ -800,11 +918,12 @@ function updateVisit(dt) {
   if (Pet.busy()) { visit = null; return; }
   visit.prev = visit.t; visit.t += dt;
   Pet.s.bubble = "";
-  for (const a of [...visit.who, visit.ian]) if (a.textT > 0) a.textT -= dt;
+  for (const a of [...visit.who, visit.ian, ...(visit.guest ? [visit.guest] : [])]) if (a.textT > 0) a.textT -= dt;
+  if (visit.catTextT > 0) visit.catTextT -= dt;
   if (visit.notes > 0) visit.notes -= dt;
   const [end, center] = VISITS[visit.kind](visit.t);
   if (center !== false) Pet.s.x += ((center === true ? 0 : center) - Pet.s.x) * Math.min(1, dt * 3);
-  if (visit.t >= end) { visit = null; Pet.s.x = clamp(Pet.s.x, -56, 56); }
+  if (visit.t >= end) { const after = visit.after; visit = null; Pet.s.x = clamp(Pet.s.x, -56, 56); if (after) Pet.do(...after); }
 }
 function bubbleAt(str, cx, by) {
   g.font = "bold 9px ui-monospace, Menlo, monospace";
@@ -816,7 +935,15 @@ function flipped(image, sx, sy, sw, sh, dx, dy, dw, dh, flip) {
   g.save(); g.translate(dx + dw, dy); g.scale(-1, 1); g.drawImage(image, sx, sy, sw, sh, 0, 0, dw, dh); g.restore();
 }
 function drawVisit() {
-  const I = visit.ian, [M, O] = visit.who;
+  const I = visit.ian, [M, O] = visit.who, G = visit.guest;
+  if (visit.crate != null) sprite("crate", visit.crate, FLOOR - 20, 3);
+  if (G && G.on && G.sheet) {
+    const a = ANIM[G.act] || ANIM.idle, col = (a[4] || 0) + Math.floor((visit.t * 1000 % a[3]) / a[3] * a[2]);
+    g.drawImage(G.sheet, col * 64, (a[0] === "x" ? 11 + a[1] : a[1]) * 69, 64, 69, Math.round(G.x) - 96, FLOOR - 206, 192, 207);
+    if (G.textT > 0) bubbleAt(G.text, G.x, 60);
+  }
+  if (visit.away) { box(60, 96, 200, 30, "#1c1a26", "#a884ef"); text(named(`Ilun est chez ${visit.peer}`), 160, 106, "#efeaff", "center"); }
+  if (visit.catTextT > 0 && !visit.hideCat) bubbleAt(visit.catText, 64 + Pet.s.x + 96, 40);
   if (I.on) {
     const a = ANIM[I.act] || ANIM.idle, col = Math.floor((visit.t * 1000 % a[3]) / a[3] * a[2]);
     g.drawImage(fam.iansa[Pet.stage()], col * 64, IAN_ROW[I.act] * 69, 64, 69, Math.round(I.x) - 96, FLOOR - 206, 192, 207);
@@ -868,7 +995,7 @@ function draw(now) {
     [[44, 6, "#3a3644"], [34, 11, "#4a4656"], [22, 16, "#5a5668"], [10, 20, "#6c687a"]].forEach(([w, h, c]) => { g.fillStyle = c; g.fillRect(ax - w, FLOOR - 2 - h, w * 2, h); });
     for (let i = 0; i < 5; i++) { g.fillStyle = Math.floor(now / 200 + i) % 3 ? "#ff7a1a" : "#ffe066"; g.fillRect(ax - 30 + i * 14 + (i % 2) * 3, FLOOR - 7 - (i * 5) % 11, 3, 3); }
     for (let i = 0; i < 4; i++) { const k = (now / 2200 + i / 4) % 1; g.fillStyle = k < 0.5 ? "#8a86a0" : "#5a5668"; g.fillRect(ax - 12 + i * 8 + Math.sin(k * 6 + i) * 7, FLOOR - 26 - k * 70, 6 - k * 3, 6 - k * 3); }
-  } else g.drawImage(img[stage][sheet], col * FW, row * FH, FW, FH, catX, catY, FW, FH);
+  } else if (!(visit && visit.hideCat)) g.drawImage(img[stage][sheet], col * FW, row * FH, FW, FH, catX, catY, FW, FH);
   if (act === "burn") for (let i = 0; i < 14; i++) {
     const k = (now / 500 + i * 0.37) % 1, fx0 = catX + 40 + (i * 53) % 112;
     g.fillStyle = k < 0.4 ? "#ffe066" : k < 0.75 ? "#ff7a1a" : "#e8412e"; g.fillRect(fx0 + Math.sin(k * 7 + i) * 4, FLOOR - 4 - k * (60 + animT / 30), 8 - k * 5, 10 - k * 5);
@@ -934,6 +1061,7 @@ function draw(now) {
     text(label, 2 + i * 63.5 + 31, BAR + 11, "#efeaff", "center");
   });
   drawBug();
+  if (canTrip()) { box(CRATE.x, CRATE.y, CRATE.w, CRATE.h, "#3a3450", near().length ? "#ffe066" : "#544c73"); sprite("crate", CRATE.x + 13, CRATE.y + 12, 1); }
   if (canBook()) { box(BOOK.x, BOOK.y, BOOK.w, BOOK.h, "#3a3450", "#7be08a"); bitmap(BOOK_ICON, BOOK.x + 6, BOOK.y + 5, "#7be08a", 2); }
   if (canClean()) { box(BROOM.x, BROOM.y, BROOM.w, BROOM.h, "#3a3450", "#ffe066"); bitmap(ICONS.broom, BROOM.x + 6, BROOM.y + 5, "#ffe066", 2); }
   if (canScold()) {
@@ -980,6 +1108,7 @@ function draw(now) {
   }
   if (menu === "shop") drawShop();
   if (menu === "zoo") drawZoo();
+  if (menu === "trips") drawTrips();
   if (canRoam() && myRooms().length > 1) {
     box(2, 86, 14, 26, "#3a3450", "#544c73"); text("<", 9, 94, "#efeaff", "center");
     box(304, 86, 14, 26, "#3a3450", "#544c73"); text(">", 311, 94, "#efeaff", "center");
@@ -998,7 +1127,7 @@ function frame(now) {
     Pet.tick(dt, speed);
     updateVisit(dt);
     updateCouch(dt);
-    updateRooms(dt); updateBugs(dt); updateAndre(dt);
+    updateRooms(dt); updateBugs(dt); updateAndre(dt); updateNet(dt);
     if (s.next && s.actT <= 0.05) { Pet.do(s.next, 1.6, "Fwoosh !"); s.next = null; }
   }
   animT += dt * 1000;
@@ -1026,6 +1155,7 @@ cv.addEventListener("pointerup", e => {
   if (menu === "info") { menu = p.x >= 192 && p.x < 288 && p.y >= 174 && p.y < 200 ? "shop" : null; return; }
   if (menu === "shop") return shopTap(p);
   if (menu === "zoo") return zooTap(p);
+  if (menu === "trips") return tripsTap(p);
   if (Pet.busy() && !game) { menu = null; if (Pet.s.act === "ashes") Pet.s.actT = Math.min(Pet.s.actT, 0.8); return; }
   if (game) { Games[game.type].tap(game, p); return; }
   if (menu === "games") {
@@ -1045,8 +1175,9 @@ cv.addEventListener("pointerup", e => {
     menu = null; return;
   }
   if (canRoam() && (bugTap(p) || andreTap(p))) return;
+  if (canTrip() && p.x >= CRATE.x - 6 && p.y >= CRATE.y - 2 && p.y < CRATE.y + CRATE.h + 4) { menu = "trips"; return; }
   if (canBook() && p.x < BOOK.x + BOOK.w + 6 && p.y >= BOOK.y - 4 && p.y < BOOK.y + BOOK.h + 6) { menu = "zoo"; return; }
-  if (canRoam() && myRooms().length > 1 && p.y >= 78 && p.y < 120 && (p.x < 22 || p.x >= 298)) return roomArrow(p.x < 22 ? -1 : 1);
+  if (canRoam() && myRooms().length > 1 && p.y >= 78 && p.y < 118 && (p.x < 22 || p.x >= 298)) return roomArrow(p.x < 22 ? -1 : 1);
   if (canClean() && p.x >= BROOM.x - 4 && p.x < BROOM.x + BROOM.w + 6 && p.y >= BROOM.y - 6 && p.y < BROOM.y + BROOM.h + 6) {
     const m = Pet.s.marks[Pet.s.marks.length - 1];
     if (startVisit("_clean")) visit.spot = 115 + m.x;

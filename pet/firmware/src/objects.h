@@ -20,6 +20,9 @@ inline uint16_t objColor(char c) {
     case 'L': return 0x941B;
     case 'w': return 0xFFFF;
     case 'e': return 0x18C4;
+    case 't': return 0xCD0D;
+    case 'T': return 0x9B88;
+    case 'k': return 0x39C9;
     default: return 0;
   }
 }
@@ -36,4 +39,5 @@ const Obj OBJ_TURTLE1 = {16, 8, "......oooooo........ooGGgGGGoo.....oGGgGGGgGGGo
 const Obj OBJ_TURTLE2 = {16, 8, "......oooooo........ooGGgGGGoo.....oGGgGGGgGGGo..oooGgGGgGGGgGGoosesoGGGGgGGGGGoossssoooooooooo..ooo..oso.oso.........ooo.ooo..."};
 const Obj OBJ_TURTLE_HIDE = {16, 8, "......................................oooooo........ooGGgGGGoo.....oGGgGGGgGGGo....oGgGGgGGGgGGo...oGGGGGgGGGGGo....ooooooooooo."};
 const Obj OBJ_STRAWBERRY = {7, 8, "..GsG...GGGGG..orrro.orrwrroorrrrroorwrrro.orrro...ooo.."};
+const Obj OBJ_CRATE = {18, 13, "......oooooo...........o......o.......oooooooooooooo...otttttttttttttto.otkokokoktttttttTootkokokokttoototTootkokokoktttttttTootkokokokttoototTootkokokoktttttttTootkokokoktttttttTootttttttttttttttTo.oTTTTTTTTTTTTTTo...oooooooooooooo.."};
 const Obj OBJ_HEART = {7, 6, ".pp.pp.pwpppppppppppp.ppppp...ppp.....p..."};

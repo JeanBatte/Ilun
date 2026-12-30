@@ -10,6 +10,7 @@ PALETTE = {
     "y": (255, 224, 102), "a": (255, 122, 26),
     "p": (255, 143, 177), "l": (201, 184, 255), "L": (150, 130, 220),
     "w": (255, 255, 255), "e": (28, 26, 38),
+    "t": (206, 160, 104), "T": (156, 112, 68), "k": (60, 56, 76),
 }
 
 OBJECTS = {
@@ -127,6 +128,21 @@ OBJECTS = {
         "orwrrro",
         ".orrro.",
         "..ooo..",
+    ],
+    "crate": [
+        "......oooooo......",
+        ".....o......o.....",
+        "..oooooooooooooo..",
+        ".otttttttttttttto.",
+        "otkokokoktttttttTo",
+        "otkokokokttoototTo",
+        "otkokokoktttttttTo",
+        "otkokokokttoototTo",
+        "otkokokoktttttttTo",
+        "otkokokoktttttttTo",
+        "otttttttttttttttTo",
+        ".oTTTTTTTTTTTTTTo.",
+        "..oooooooooooooo..",
     ],
     "heart": [
         ".pp.pp.",

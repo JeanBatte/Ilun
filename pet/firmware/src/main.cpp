@@ -52,7 +52,7 @@ XPT2046_Touchscreen touch(T_CS, T_IRQ);
 Preferences prefs;
 Pet pet;
 
-enum Menu : uint8_t { M_NONE, M_FOOD, M_GAMES, M_CARE, M_INFO, M_SHOP, M_WIFI, M_SET, M_ZOO } menu = M_NONE;
+enum Menu : uint8_t { M_NONE, M_FOOD, M_GAMES, M_CARE, M_INFO, M_SHOP, M_WIFI, M_SET, M_ZOO, M_TRIPS } menu = M_NONE;
 struct Fx { char kind; float x, y, t; } fx[8] = {};
 struct { bool down = false; int x = 0, y = 0; } finger;
 Act shown = A_COUNT;
@@ -206,6 +206,8 @@ int8_t cleanWho = -1;
 const float LEFT = 56, RIGHT = 264, OUT_L = -60, OUT_R = 380;
 
 struct { bool on; float x; Act act; const char *text; float textT; } ian = {};
+struct { bool on, box, hide, away, same; float x, crate, textT; Act act; const char *text; uint8_t stage, done; char peer[13], line[44]; uint16_t pal[16]; } trip = {};
+char myName[13] = "Ilun";
 float bolt = 0, boltX = 160;
 const Anim &ianAnim(Act a, int &row) {
   switch (a) {
@@ -255,6 +257,7 @@ void endVisit() {
   visit.kind = V_NONE; visit.pyjama = false; visit.sweeping = false; pet.hold = false;
   for (Actor &a : actors) a = Actor();
   ian = {};
+  trip.on = trip.box = trip.hide = trip.away = false;
 }
 
 void updateVisit(float dt) {
@@ -454,6 +457,46 @@ void updateVisit(float dt) {
         speak(w, w ? PICK("Coquin d'Ilun !", "Tout propre !") : PICK("Voilà, tout propre.", "Petit dragon, va."));
         catDo(A_ATTENTION);
       }
+      break;
+    }
+    case V_TRIP: {
+      const float park = 236, back = 43.2f;
+      end = back + 3.3f; home = 0;
+      trip.hide = t >= 1.7f && t < back + 1.4f;
+      trip.away = t >= 3.2f && t < back;
+      trip.box = !trip.away;
+      if (t < 1) trip.crate = 380 + (park - 380) * t;
+      else if (t < 1.9f) trip.crate = park;
+      else if (t < 3.2f) trip.crate = park + (380 - park) * (t - 1.9f) / 1.3f;
+      else if (t < back + 1) trip.crate = 380 + (park - 380) * (t - back);
+      else if (t < back + 1.9f) trip.crate = park;
+      else trip.crate = park + (380 - park) * min(1.0f, (t - back - 1.9f) / 1.3f);
+      if (at(0.2f)) { catDo(A_HAPPY); snprintf(trip.line, sizeof(trip.line), "En route chez %s !", trip.peer); pet.say(trip.line, 1.5f); }
+      if (at(back + 1.4f)) catDo(A_HAPPY);
+      if (at(back + 3.2f)) { trip.done = 1; snprintf(trip.line, sizeof(trip.line), "Je reviens de chez %s !", trip.peer); pet.say(trip.line, 2.8f); }
+      break;
+    }
+    case V_FRIEND: {
+      static const Act GUEST[5] = {A_LOOK, A_PURR, A_HAPPY, A_GROOM, A_ATTENTION}, HOST[5] = {A_HAPPY, A_LOOK, A_PURR, A_HAPPY, A_LOOK};
+      const float park = 30, leave = 43.4f;
+      end = leave + 3.3f; home = 44;
+      trip.box = t >= 3.4f;
+      trip.crate = t < 4.4f ? -40 + (park + 40) * (t - 3.4f) : t < leave + 2 ? park : park + (-60 - park) * min(1.0f, (t - leave - 2) / 1.2f);
+      trip.on = t >= 5 && t < leave + 1.6f;
+      if (trip.textT > 0) trip.textT -= dt;
+      if (t < 5) {}
+      else if (t < 6.4f) { trip.x = park + (104 - park) * (t - 5) / 1.4f; trip.act = A_RUNR; }
+      else if (t < 9) trip.act = A_HAPPY;
+      else if (t < leave) {
+        int k = (int)((t - 9) / 5);
+        trip.act = GUEST[k % 5];
+        if (visit.prev < 9 || (int)((visit.prev - 9) / 5) != k) catDo(HOST[k % 5]);
+      } else { trip.x = 104 + (park - 104) * min(1.0f, (t - leave) / 1.4f); trip.act = A_RUNL; }
+      if (at(5)) { catDo(A_ATTENTION); snprintf(trip.line, sizeof(trip.line), "Oh ! %s !", trip.peer); pet.say(trip.line, 2.4f); }
+      if (at(7)) { trip.text = PICK("Coucou !", "Je passais par là !", "Salut, toi !"); trip.textT = 2.6f; catDo(A_HAPPY); }
+      if (at(20)) { trip.text = PICK("C'est joli chez toi.", "On est bien, ici.", "Tu as de la chance !"); trip.textT = 2.8f; }
+      if (at(leave - 1.5f)) { trip.text = PICK("À bientôt !", "Je rentre. Merci !", "Viens me voir aussi !"); trip.textT = 2.6f; catDo(A_ATTENTION); }
+      if (at(leave + 3)) { trip.done = 2; pet.say(PICK("J'adore avoir de la visite.", "Quelle belle visite !"), 2.4f); }
       break;
     }
     case V_IPASS:
@@ -993,7 +1036,7 @@ void drawScene(uint32_t now) {
     for (int i = 0; i < 4; i++) rect(ax - pile[i][0], FLOOR - 2 - pile[i][1], pile[i][0] * 2, pile[i][1], rgb(58 + i * 16, 54 + i * 16, 68 + i * 18));
     for (int i = 0; i < 5; i++) rect(ax - 30 + i * 14 + (i % 2) * 3, FLOOR - 7 - (i * 5) % 11, 3, 3, (int)(tt * 5 + i) % 3 ? ORANGE : YELLOW);
     for (int i = 0; i < 4; i++) { float k = fmodf(tt / 2.2f + i / 4.0f, 1); rect(ax - 12 + i * 8 + sinf(k * 6 + i) * 7, FLOOR - 26 - k * 70, 6 - k * 3, 6 - k * 3, k < 0.5f ? rgb(138, 134, 160) : rgb(90, 86, 104)); }
-  } else { lift = lroundf(couchLift());
+  } else if (!trip.hide) { lift = lroundf(couchLift());
     drawPose(Z(SPR, stage * SPR_STAGE + (wake == 1 ? 88 + 8 + 2 : wake == 3 ? 88 + 8 + (wakeT > 0.85f ? 3 : 4) : frame)), catPal, catX + 96, catCell); lift = 0; }
   if (shown == A_BURN) for (int i = 0; i < 14; i++) {
     float k = fmodf(tt * 2 + i * 0.37f, 1);
@@ -1084,6 +1127,16 @@ void drawScene(uint32_t now) {
   }
 
   if (visit.kind) {
+    if (trip.box) sprite(OBJ_CRATE, lroundf(trip.crate), FLOOR - 20, 3);
+    if (trip.on) {
+      int row;
+      const Anim &ia = ianAnim(trip.act, row), &an = trip.same ? ANIMS[trip.act] : ia;
+      int f = (int)(fmodf(visit.t * 1000, an.ms) / an.ms * an.frames);
+      if (trip.same) drawPose(Z(SPR, trip.stage * SPR_STAGE + an.sheet * 88 + an.row * 8 + f), trip.pal, trip.x, 3);
+      else drawPose(Z(IAN, pet.iStage() * IAN_STAGE + row * 8 + f), IAN_PAL, trip.x, 3);
+      if (trip.textT > 0) bubbleAt(trip.text, trip.x, 74);
+    }
+    if (trip.away) { char l[44]; snprintf(l, sizeof(l), "%s est chez %s", myName, trip.peer); box(60, 96, 200, 30, INK, LILAC); text(l, 160, 107, PAPER, 1); }
     if (ian.on) {
       int row;
       const Anim &an = ianAnim(ian.act, row);
@@ -1155,6 +1208,9 @@ void drawScene(uint32_t now) {
   }
   if (bug.on) drawBugAt(bug.k, lroundf(bug.x) - 10, lroundf(bugY()) - 10, 3, bug.dir > 0);
   if (canBook()) { box(6, 120, 26, 24, BTN, GREEN); icon(BOOK_ICON, 12, 125, GREEN, 2); }
+#ifdef ILUN_LAB
+  if (canTrip()) { box(288, 120, 26, 22, BTN, nearCount() ? YELLOW : EDGE); sprite(OBJ_CRATE, 301, 131, 1); }
+#endif
   if (canClean()) { box(6, 146, 26, 24, BTN, YELLOW); icon(ICONS[6], 12, 151, YELLOW, 2); }
   if (canScold()) {
     int dy = lroundf(sinf(now / 140.0f) * 2);
@@ -1243,6 +1299,20 @@ void drawScene(uint32_t now) {
 #endif
     text("(touchez ailleurs pour fermer)", 160, 186, EDGE, 1);
   }
+#ifdef ILUN_LAB
+  if (menu == M_TRIPS) {
+    char l[60] = "";
+    int row = 0;
+    box(30, 24, 260, 176, INK, LILAC);
+    text("Voyages", 44, 30, YELLOW, 0, 2);
+    for (const Peer &q : peers) if (alive(q)) { int y = 50 + row++ * 22; box(36, y, 248, 20, BTN, YELLOW); text(q.name, 44, y + 6, PAPER); text("Rendre visite", 276, y + 6, YELLOW, 2); }
+    if (!row) text("Aucun copain à portée pour l'instant.", 160, 68, MUTED, 1);
+    text("Amis rencontrés", 44, 142, LILAC);
+    for (const auto &f : friends) if (f[0] && strlen(l) + strlen(f) + 3 < sizeof(l)) { if (l[0]) strcat(l, ", "); strcat(l, f); }
+    text(l[0] ? l : "personne encore", 44, 156, l[0] ? PAPER : MUTED);
+    text("(touchez un copain, ou ailleurs pour fermer)", 160, 186, EDGE, 1);
+  }
+#endif
   if (menu == M_ZOO) {
     char n[48];
     int got = 0, count = 0, row = 0;
@@ -1296,6 +1366,9 @@ bool onCat(int x, int y) { return abs(x - (64 + (int)catAt() + 96)) < 60 && y > 
 
 void tap(int x, int y) {
   if (menu == M_ZOO) return zooTap(x);
+#ifdef ILUN_LAB
+  if (menu == M_TRIPS) return tripsTap(x, y);
+#endif
   if (menu == M_INFO) { menu = y >= 174 && y < 200 ? (x >= 193 && x < 288 ? M_SHOP : x >= 101 && x < 193 ? M_SET : x >= 34 && x < 101 ? M_WIFI : M_NONE) : M_NONE; return; }
   if (menu == M_SET) {
     if (y >= 62 && y < 100 && x >= 40 && x < 100) setBright(setLum - 1);
@@ -1339,6 +1412,9 @@ void tap(int x, int y) {
   }
   if (canRoam() && (bugTap(x, y) || andreTap(x, y))) return;
   if (canBook() && x < 40 && y >= 116 && y < 146) { menu = M_ZOO; return; }
+#ifdef ILUN_LAB
+  if (canTrip() && x >= 280 && y >= 116 && y < 144) { menu = M_TRIPS; return; }
+#endif
   if (canRoam() && roomCount() > 1 && y >= 78 && y < 116 && (x < 24 || x >= 296)) return roomArrow(x < 24 ? -1 : 1);
   if (canClean() && x < 40 && y >= 138 && y < 178) { cleanWho = MARINE; pet.wantVisit = V_CLEAN; return; }
   if (canScold() && x >= 228 && x < 316 && y >= 144 && y < 182) { pet.scold(); return; }
@@ -1379,6 +1455,7 @@ void handleLine(const char *line, Print &out) {
   if (!strcmp(line, "PING")) out.println("PONG ilun 5");
 #ifdef ILUN_LAB
   else if (!strcmp(line, "LDR")) out.println((int)ldr);
+  else if (!strncmp(line, "NAME ", 5) && line[5]) { strlcpy(myName, line + 5, sizeof(myName)); prefs.putString("name", myName); out.println("OK"); }
 #endif
   else if (!strncmp(line, "C:", 2)) {
     lastClaude = millis();

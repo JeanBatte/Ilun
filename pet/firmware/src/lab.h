@@ -4,7 +4,6 @@
 
 const int PIN_SPEAKER = 26, PIN_BOOT = 0, SD_CS = 5, SD_SCK = 18, SD_MISO = 19, SD_MOSI = 23;
 const int CH_SOUND = 0, CH_R = 2, CH_G = 3, CH_B = 4;
-const char LAB_NAME[13] = "Ilun";
 void splashStart();
 uint8_t setVol = 1;
 bool setGlow = true, screenOff = false, sdOk = false;
@@ -96,36 +95,65 @@ void updateSd(uint32_t now) {
   last = now; sdBackup();
 }
 
-struct Hello { char magic[4]; uint8_t kind; char name[12]; };
+struct Packet { char magic[4]; uint8_t kind, stage; uint8_t to[6]; char name[12]; uint32_t sheet; uint16_t pal[16]; };
+enum : uint8_t { N_HELLO, N_ASK, N_YES, N_NO, N_IDLE = 255 };
+struct Peer { uint8_t mac[6]; char name[13]; uint32_t seen; };
 const uint8_t EVERYONE[6] = {255, 255, 255, 255, 255, 255};
-volatile uint32_t peerSeen = 0;
-volatile bool peerAsks = false;
-char peerName[13] = "";
+Peer peers[4] = {};
+char friends[4][13] = {};
+uint8_t myMac[6];
+volatile uint8_t gotKind = N_IDLE;
+Packet got;
+uint8_t gotMac[6];
+struct { uint8_t mac[6]; char name[13]; uint32_t until; } asking = {};
 uint32_t nextFriend = 0;
 bool nowUp = false;
-void onNow(const uint8_t *, const uint8_t *data, int len) {
-  if (len != sizeof(Hello) || memcmp(data, "ILN1", 4)) return;
-  const Hello *h = (const Hello *)data;
-  memcpy(peerName, h->name, 12); peerName[12] = 0;
-  peerSeen = millis() | 1;
-  if (h->kind == 1) peerAsks = true;
+uint32_t sheetId() { return pgm_read_dword(&SPR_AT[SPR_COUNT - 1]) * 31 + SPR_COUNT; }
+bool alive(const Peer &q) { return q.seen && millis() - q.seen < 60000; }
+int nearCount() { int n = 0; for (const Peer &q : peers) n += alive(q); return n; }
+bool canTrip() { return pet.has(I_CRATE) && canRoam(); }
+void onNow(const uint8_t *mac, const uint8_t *data, int len) {
+  if (len != sizeof(Packet) || memcmp(data, "ILN2", 4)) return;
+  const Packet *p = (const Packet *)data;
+  if (p->kind == N_HELLO) {
+    Peer *slot = &peers[0];
+    for (Peer &q : peers) { if (!memcmp(q.mac, mac, 6)) { slot = &q; break; } if (q.seen < slot->seen) slot = &q; }
+    memcpy(slot->mac, mac, 6); memcpy(slot->name, p->name, 12); slot->name[12] = 0; slot->seen = millis() | 1;
+  } else if (!memcmp(p->to, myMac, 6) && gotKind == N_IDLE) { memcpy(&got, p, sizeof(got)); memcpy(gotMac, mac, 6); gotKind = p->kind; }
 }
-void nowSend(uint8_t kind) {
-  Hello h = {{'I', 'L', 'N', '1'}, kind, ""};
-  strncpy(h.name, LAB_NAME, sizeof(h.name));
-  esp_now_send(EVERYONE, (const uint8_t *)&h, sizeof(h));
+void nowSend(uint8_t kind, const uint8_t *to = EVERYONE) {
+  Packet p = {{'I', 'L', 'N', '2'}, kind, (uint8_t)pet.stage(), {}, "", sheetId(), {}};
+  memcpy(p.to, to, 6); strncpy(p.name, myName, sizeof(p.name)); memcpy(p.pal, catPal, sizeof(p.pal));
+  esp_now_send(EVERYONE, (const uint8_t *)&p, sizeof(p));
 }
-bool calm() { return pet.act != A_SLEEP && !pet.busy() && visit.kind == V_NONE && game.type == G_NONE && menu == M_NONE && !pet.s.lightsOff && couch == 0 && !wake; }
-void friendComes() {
-  static char line[48];
-  snprintf(line, sizeof(line), "Oh ! Un ami de chez %s !", peerName[0] ? peerName : "à côté");
-  pet.wantVisit = V_IPASS;
-  pet.say(line, 3.2f);
-  play(S_FRIEND);
+bool calm() { return pet.act != A_SLEEP && !pet.busy() && visit.kind == V_NONE && !pet.wantVisit && game.type == G_NONE && menu == M_NONE && !pet.s.lightsOff && couch == 0 && !wake; }
+void befriend(const char *name) {
+  char list[4][13] = {};
+  int n = 0;
+  strlcpy(list[n++], name, 13);
+  for (const auto &f : friends) if (f[0] && strcmp(f, name) && n < 4) strlcpy(list[n++], f, 13);
+  memcpy(friends, list, sizeof(friends));
+  prefs.putBytes("friends", friends, sizeof(friends));
+}
+bool goVisit(const Peer &q) {
+  static char line[44];
+  if (!pet.has(I_CRATE) || !calm() || asking.until) return false;
+  memcpy(asking.mac, q.mac, 6); strlcpy(asking.name, q.name, 13); asking.until = (millis() + 3000) | 1;
+  nowSend(N_ASK, q.mac);
+  snprintf(line, sizeof(line), "Je vais voir %s ?", q.name); pet.say(line, 2);
+  return true;
+}
+void tripsTap(int x, int y) {
+  int i = (y - 50) / 22, row = 0;
+  menu = M_NONE;
+  if (x < 36 || x > 284 || y < 50) return;
+  for (const Peer &q : peers) if (alive(q) && row++ == i) { goVisit(q); return; }
 }
 void updateFriends(uint32_t now) {
   static wifi_mode_t mode = WIFI_MODE_NULL;
   static uint32_t lastHello = 0;
+  static uint8_t trips = 0, guests = 0;
+  static char line[44];
   if (WiFi.getMode() == WIFI_MODE_NULL && wifiState == WF_OFF) WiFi.mode(WIFI_STA);
   if (WiFi.getMode() != mode) {
     mode = WiFi.getMode();
@@ -136,15 +164,43 @@ void updateFriends(uint32_t now) {
       memcpy(all.peer_addr, EVERYONE, 6);
       esp_now_add_peer(&all);
       esp_now_register_recv_cb(onNow);
+      WiFi.macAddress(myMac);
     }
   }
+  if (trip.done) {
+    befriend(trip.peer);
+    pet.s.moo = clampf(pet.s.moo + (trip.done == 1 ? 10 : 8));
+    if (trip.done == 1) { pet.s.bond = clampf(pet.s.bond + 1); if (trips < 3) { trips++; pet.earn(10); } }
+    else if (guests < 3) { guests++; pet.earn(5); }
+    trip.done = 0;
+  }
   if (!nowUp) return;
-  if (now - lastHello > 15000) { lastHello = now; nowSend(0); }
-  bool near = peerSeen && now - peerSeen < 60000;
-  if (near && !nextFriend) nextFriend = now + random(60000, 180000);
-  if (!near) nextFriend = 0;
-  if (peerAsks) { peerAsks = false; if (calm()) { friendComes(); nextFriend = now + random(2400000, 5400000); } }
-  else if (near && pet.has(I_CRATE) && nextFriend && (int32_t)(now - nextFriend) >= 0 && calm()) { nowSend(1); friendComes(); nextFriend = now + random(2400000, 5400000); }
+  if (now - lastHello > 15000) { lastHello = now; nowSend(N_HELLO); }
+  if (gotKind != N_IDLE) {
+    uint8_t kind = gotKind;
+    if (kind == N_ASK) {
+      if (calm()) {
+        memcpy(trip.peer, got.name, 12); trip.peer[12] = 0;
+        trip.stage = min<uint8_t>(got.stage, SPR_COUNT / SPR_STAGE - 1); trip.same = got.sheet == sheetId();
+        memcpy(trip.pal, got.pal, sizeof(trip.pal)); trip.x = -90; trip.textT = 0;
+        pet.wantVisit = V_FRIEND; nowSend(N_YES, gotMac); play(S_FRIEND);
+      } else nowSend(N_NO, gotMac);
+    } else if (asking.until && !memcmp(gotMac, asking.mac, 6)) {
+      asking.until = 0;
+      if (kind == N_YES && calm()) { strlcpy(trip.peer, asking.name, 13); pet.wantVisit = V_TRIP; play(S_FRIEND); }
+      else { snprintf(line, sizeof(line), "%s est occupé. Plus tard !", asking.name); pet.say(line, 2.6f); }
+    }
+    gotKind = N_IDLE;
+  }
+  if (asking.until && (int32_t)(now - asking.until) >= 0) { asking.until = 0; snprintf(line, sizeof(line), "%s ne répond pas. Plus tard !", asking.name); pet.say(line, 2.6f); }
+  int near = nearCount();
+  if (!near || !pet.has(I_CRATE)) { nextFriend = 0; return; }
+  if (!nextFriend) nextFriend = (now + random(60000, 180000)) | 1;
+  if ((int32_t)(now - nextFriend) >= 0 && calm()) {
+    int pick = random(near);
+    nextFriend = (now + random(2400000, 5400000)) | 1;
+    for (const Peer &q : peers) if (alive(q) && pick-- == 0) { goVisit(q); break; }
+  }
 }
 
 #define BLE_SERVICE "494c554e-0001-4c61-626f-000000000001"
@@ -211,6 +267,8 @@ void updateLdr(uint32_t now) {
 void labSetup() {
   setVol = min<int>(prefs.getUChar("vol", 1), 3); setGlow = prefs.getBool("glow", true); setAuto = prefs.getBool("auto", true);
   pinMode(PIN_BOOT, INPUT_PULLUP);
+  if (prefs.isKey("name")) prefs.getString("name", myName, sizeof(myName));
+  if (prefs.isKey("friends")) prefs.getBytes("friends", friends, sizeof(friends));
   ledcSetup(CH_SOUND, 2000, 10); ledcAttachPin(PIN_SPEAKER, CH_SOUND); ledcWrite(CH_SOUND, 0);
   const int pins[3] = {PIN_LED_R, PIN_LED_G, PIN_LED_B}, chans[3] = {CH_R, CH_G, CH_B};
   for (int i = 0; i < 3; i++) { ledcSetup(chans[i], 19500, 8); ledcAttachPin(pins[i], chans[i]); }
