@@ -51,14 +51,15 @@ const Character = (() => {
     return recolor(await image(`${dir}fig_${n ? "small" : "tall"}_${+f.glasses}.png`), ROLES.fig, figColors(f));
   }
 
-  function apply(img, fam, cfg) {
+  function apply(img, fam, cfg, stages = STAGES) {
     const cut = (src, row, rows) => {
       const cv = document.createElement("canvas"); cv.width = 1536; cv.height = rows * 208;
       const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
       for (let r = 0; r < rows; r++) g.drawImage(src, 0, (row + r) * 69, 512, 69, 0, r * 208, 1536, 207);
       return cv;
     };
-    for (const s of STAGES) cat(cfg, s).then(c => { img[s] = { b: cut(c, 0, 11), x: cut(c, 11, 7) }; });
+    for (const s of stages) cat(cfg, s).then(c => { img[s] = { b: cut(c, 0, 11), x: cut(c, 11, 7), own: true }; }).catch(() => {});
+    if (stages !== STAGES) return cfg;
     fig(cfg, 0).then(c => { fam.marine = c; });
     fig(cfg, 1).then(c => { fam.ondine = c; });
     return cfg;
