@@ -55,7 +55,7 @@ class Pet {
  public:
   Saved s;
   Act act = A_IDLE;
-  float actT = 2, x = 0, deedT = 999, pets = 0, bubbleT = 0, desk = 0, surT = 400;
+  float actT = 2, x = 0, deedT = 999, pets = 0, bubbleT = 0, desk = 0, surT = 400, visT = 900;
   Deed lastDeed = D_NONE;
   Stage seen = S_BABY;
   bool napping = false, dirty = false;
@@ -134,7 +134,7 @@ class Pet {
     }
     s.iAge += dt * speed;
     if (s.iAge / 3600 >= REBIRTH_H) { s.iAge = 0; iNew = true; }
-    s.age += dt * speed; s.total += dt * speed; s.lastTouch += dt * speed; prevTouch = s.lastTouch; deedT += dt; desk += dt * speed; surT -= dt;
+    s.age += dt * speed; s.total += dt * speed; s.lastTouch += dt * speed; prevTouch = s.lastTouch; deedT += dt; desk += dt * speed; surT -= dt; if (act != A_SLEEP) visT -= dt;
     pets = max(0.0f, pets - dt / 6);
     s.sat = clampf(s.sat - h * 9 * m.hun * (1 + 0.6f * s.tr[GREEDY]) * (asleep ? 0.5f : 1), 8);
     s.ene = clampf(s.ene + h * (asleep ? 80 : -6 * m.tire * (1 + 0.4f * s.tr[PLAYFUL]) * (s.sick ? 1.5f : 1)));
@@ -196,6 +196,7 @@ class Pet {
       return phase(A_WORK, 5, rnd() < 0.2f ? PICK("Tu gères !", "Belle avancée.", "Bonne équipe, nous deux.", "Ça prend forme !") : nullptr);
     if (!hungry && claude == C_WAITING && rnd() < 0.65f)
       return phase(A_WAITING, 2.4f, PICK("Claude a une question.", "On a besoin de toi !", "Psst… par ici."));
+    if (visT <= 0 && !hungry && !s.sick) return surprise(true);
     if (surT <= 0 && !hungry && !s.sick) { surT = rnd(360, 2700) * (day == DM_CHATTY ? 0.5f : 1); return surprise(); }
     float lonely = min(1.0f, s.lastTouch / 900);
     enum { W_IDLE, W_LOOK, W_WANDER, W_ASK, W_MISCHIEF, W_ATTENTION, W_GROOM, W_SULK, W_NAP, W_WISE, W_COUNT };
@@ -238,7 +239,7 @@ class Pet {
     }
   }
 
-  void surprise() {
+  void surprise(bool family = false) {
     Stage st = stage();
     enum { U_GIFT, U_STAR, U_VISITOR, U_ZOOM, U_HIC, U_DANCE, U_WEATHER, U_WORD, U_FLY, U_WINGS, U_SING, U_BOO, U_VISIT, U_IANSA, U_COUNT };
     float w[U_COUNT] = {5, 3, 5, 4, 4, 4, 3, 8, 3, 1, 4, 2, 7, 11};
@@ -256,6 +257,8 @@ class Pet {
     float r = rnd() * total;
     int u = U_WORD;
     for (int k = 0; k < U_COUNT; k++) if ((r -= w[k]) <= 0) { u = k; break; }
+    if (family) u = random(5) < 3 ? U_IANSA : U_VISIT;
+    if (u == U_IANSA || u == U_VISIT) visT = rnd(1800, 3600);
     qn = 0;
     switch (u) {
       case U_GIFT:
