@@ -87,13 +87,16 @@ The firmware targets the ESP32-2432S028R, widely sold as the "Cheap Yellow Displ
 | microSD | CS 5, SCK 18, MISO 19, MOSI 23 |
 | BOOT button | 0 |
 
-Boards sold under the same name ship with different display controllers, so there are three build environments. If the picture is white, washed out or has wrong colours, try another one.
+The main build is `lab`: the full companion, with everything that uses the hardware around the screen. It is the default environment and targets the ILI9341 display.
 
-| Environment | Display driver |
-| --- | --- |
-| `cyd_b` (default) | ILI9341 |
-| `cyd` | ILI9341, alternative init |
-| `cyd2usb` | ST7789 |
+Boards sold under the same name ship with different display controllers, so there are three lighter environments without those hardware features. If the picture is white, washed out or has wrong colours, try another one.
+
+| Environment | Display driver | Features |
+| --- | --- | --- |
+| `lab` (default) | ILI9341 | Full |
+| `cyd_b` | ILI9341 | Light |
+| `cyd` | ILI9341, alternative init | Light |
+| `cyd2usb` | ST7789 | Light |
 
 ## Building and flashing
 
@@ -102,7 +105,7 @@ You need [PlatformIO](https://platformio.org/). Dependencies are fetched on the 
 ```bash
 cd pet/firmware
 cp secrets.example.ini secrets.ini
-pio run -e cyd_b -t upload
+pio run -e lab -t upload
 ```
 
 `secrets.ini` holds the password that protects over-the-air updates. Choose your own; the file is ignored by git.
@@ -110,12 +113,14 @@ pio run -e cyd_b -t upload
 Once the board has joined your Wi-Fi it answers as `ilun.local`, and later updates no longer need the cable:
 
 ```bash
-pio run -e cyd_b_wifi -t upload
+pio run -e lab_wifi -t upload
 ```
 
-### Lab build
+The light build uses `cyd_b` and `cyd_b_wifi` in the same way.
 
-The `lab` and `lab_wifi` environments add features that are still experimental (see `src/lab.h`):
+### Full build
+
+The `lab` and `lab_wifi` environments are the main build. On top of the light build they add (see `src/lab.h`):
 
 - glow on the back LED following Claude Code activity
 - BOOT button: short press turns the screen off or on, a three second press opens Wi-Fi setup
@@ -143,7 +148,7 @@ Both devices must be on the same Wi-Fi channel, which in practice means the same
 
 With no Wi-Fi configured the board opens an access point named `Ilun` and shows the steps on screen. Connect to it, pick your network on the page that opens, and the board joins your Wi-Fi. Wi-Fi is optional: without it the companion still lives, it only loses the real time of day, updates over the air and the Claude Code link over the network.
 
-Settings (brightness and clock, plus sound and glow in the lab build) are behind the `i` button on the screen.
+Settings (brightness and clock, plus sound and glow in the full build) are behind the `i` button on the screen.
 
 ## Claude Code link
 
@@ -167,7 +172,7 @@ The protocol is one text line per message, identical over serial (115200 baud) a
 | `C:wait` | Claude is waiting for the user |
 | `C:error` | Something needs attention |
 | `C:idle` | Nothing in progress |
-| `NAME Mochi` | Lab build: sets the name shown to other devices |
+| `NAME Mochi` | Full build: sets the name shown to other devices |
 
 Anything able to send these lines can drive the companion, so the link is easy to adapt to other tools.
 
