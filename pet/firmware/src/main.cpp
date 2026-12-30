@@ -1763,7 +1763,7 @@ void loop() {
   updateWifi();
 
   if (game.type != G_NONE) updateGame(dt);
-  else { pet.tick(dt); updateVisit(dt); updateCouch(dt); updateRooms(dt); updateBugs(dt); updateAndre(dt); }
+  else { pet.company = visit.kind != V_NONE; pet.tick(dt); updateVisit(dt); updateCouch(dt); updateRooms(dt); updateBugs(dt); updateAndre(dt); }
   catCell = 3;
 
   Act want = game.type != G_NONE ? game.anim : slideDir ? (slideDir > 0 ? A_RUNR : A_RUNL) : wake == 1 || wake == 3 ? A_SLEEP : couch > 0 && couch < 1 ? (couchDir > 0 ? A_RUNR : A_RUNL) : pet.act;

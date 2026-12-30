@@ -58,7 +58,7 @@ class Pet {
   Act act = A_IDLE;
   float actT = 2, x = 0, deedT = 999, pets = 0, bubbleT = 0, desk = 0, surT = 400, visT = 900;
   Deed lastDeed = D_NONE;
-  bool absent = false;
+  bool absent = false, company = false;
   Stage seen = S_BABY;
   bool napping = false, dirty = false;
   Claude claude = C_NONE;
@@ -227,6 +227,7 @@ class Pet {
         return phase(A_ASK, 3, s.tr[GREEDY] > 0.6f ? PICK("J'ai FAIM !", "À table !!", "Mon ventre gargouille !")
                                                      : PICK("J'ai un petit creux.", "On mange quand ?"));
       case W_MISCHIEF: {
+        if (company) return phase(A_LOOK, 3);
         deed(D_BAD);
         Mark *oldest = &marks[0];
         for (Mark &mk : marks) if (mk.t < oldest->t) oldest = &mk;

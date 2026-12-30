@@ -185,6 +185,7 @@ const Pet = {
       case "wander": return this.do(s.x > 20 || (s.x > -20 && rnd() < 0.5) ? "runL" : "runR", rnd(1, 2.2));
       case "ask": return this.do("ask", 3, pick(tr.greedy > 0.6 ? ["J'ai FAIM !", "À table !!", "Mon ventre gargouille !"] : ["J'ai un petit creux.", "On mange quand ?"]));
       case "mischief":
+        if (visit) return this.do("look", 3);
         this.deed("bad"); s.marks.push({ x: s.x + rnd(40, 70), t: 600 });
         return this.do("fire", 2.2, pick(["Hé hé hé.", "Fwoosh !", "Regarde ça !"]));
       case "attention": return this.do("attention", 2.8, pick(["Un câlin ?", "Coucou, je suis là !", "Miaou ?"]));
@@ -325,7 +326,7 @@ const TSSS = { x: 232, y: 150, w: 80, h: 26 };
 
 const BROOM = { x: 6, y: 146, w: 26, h: 24 };
 const canClean = () => Pet.s.marks.length > 0 && !visit && !menu && !game && !Pet.busy() && Pet.s.act !== "sleep" && couch === 0 && !wake;
-const canScold = () => Pet.s.deed === "bad" && Pet.s.deedT < 12 && !menu && !game && !Pet.busy();
+const canScold = () => Pet.s.deed === "bad" && Pet.s.deedT < 12 && !visit && !menu && !game && !Pet.busy();
 const CARES = [["Bain", "drop", "wash"], ["Tisane", "tea", "tea"]];
 let t0 = performance.now(), animT = 0, lastAct = "", menu = null, game = null, pointer = null, drag = 0, speed = 1, fx = [];
 
