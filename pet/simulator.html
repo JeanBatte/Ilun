@@ -1572,8 +1572,10 @@ function debug() {
 }
 load();
 const VISIT_NAMES = Object.keys(VISITS).filter(n => n[0] !== "_");
+const FIG_NAMES = ME && !Companions.intact(ME) ? [ME.character.figs[0].name || "Le grand", ME.character.figs[1].name || "Le petit"] : ["Marine", "Ondine"];
+const visitLabel = n => n.replace("Marine", FIG_NAMES[0]).replace("Ondine", FIG_NAMES[1]);
 for (const name of ["Au hasard", ...VISIT_NAMES]) {
-  const b = document.createElement("button"); b.textContent = name;
+  const b = document.createElement("button"); b.textContent = visitLabel(name);
   b.onclick = () => { if (Pet.s.act === "sleep") Pet.do("attention", 2, "Hein ? Quoi ?"); startVisit(name === "Au hasard" ? pick(VISIT_NAMES) : name); };
   document.getElementById("visits").appendChild(b);
 }
