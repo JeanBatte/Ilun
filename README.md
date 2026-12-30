@@ -12,19 +12,43 @@ The same companion also lives in the browser: a simulator mirrors the device, an
   <img src="pet/docs/evening.png" alt="Evening, while Claude Code is working" width="32%">
 </p>
 
-## What's new
+## Where things stand
 
-December 2026:
+Updated December 2026.
 
-- **Visits between companions.** With the travel crate, a companion travels to a nearby device, stays a few minutes and comes home. It can be called back at any time.
-- **Things to do with a visitor.** Stroke it, share a snack or play ball together.
-- **Memories.** A companion remembers its friends, their family and the place it saw, and brings them up later on its own.
-- **Neighbours page.** `duo.html` runs two simulators side by side, to try visits without any hardware.
-- **Shop objects.** A travel crate, a litter box, a toy, a kibble robot and a cat flap, each making daily life a little easier.
-- **Garden notebook.** Small creatures pass through the garden; catch them with a tap to complete a field notebook.
-- **A finer grooming animation**, and family visits that now happen at least once every 30 to 60 minutes awake.
+### Done
 
-Details are in [What it does](#what-it-does) and [Visits between devices](#visits-between-devices).
+Working and tried, on the prototype or in the simulator:
+
+- the companion's life, care, mini-games, seven rooms and family scenes
+- the Claude Code link, Wi-Fi setup, real time and over-the-air updates
+- the back LED glow, the BOOT button, Bluetooth provisioning and screen dimming in a dark room
+- the simulator and the creator, with seven species
+- a finer grooming animation, and family visits at least once every 30 to 60 minutes awake
+- shop objects: a travel crate, a litter box, a toy, a kibble robot and a cat flap
+- the garden notebook: small creatures pass through the garden, catch them with a tap
+- visits between two simulators on the neighbours page (`duo.html`): travel, recall, stroking the visitor, shared snack, ball game
+- memories: a companion remembers its friends, their family and the place it saw, and brings them up later on its own
+
+### Waiting for tests
+
+Written and installed on the prototype, but not yet seen working on real hardware:
+
+- visits between two devices over ESP-NOW, with interactions and memories (needs a second board)
+- the shop objects, the garden notebook and its resident on the device screen (the prototype has not unlocked them yet)
+- sounds on the speaker connector
+- backup of the companion to a microSD card
+
+### To do
+
+Good places to start if you want to contribute:
+
+- sending the visitor's artwork between devices, so companions of different species see each other as they are
+- using the companion's name in the on-screen text, which still says Ilun
+- loading a companion designed in the creator onto a device (today the firmware ships with one built-in character)
+- accounts, so a companion follows you between browsers and devices
+- English and other languages for the on-screen text
+- a printable case
 
 Design rules that shaped everything:
 
@@ -101,7 +125,7 @@ The `lab` and `lab_wifi` environments add features that are still experimental (
 - backup of the companion to a microSD card
 - two nearby devices discover each other over ESP-NOW and their companions visit each other
 
-The first four have been tested on the prototype. Sounds, microSD backup and visits between devices are written but have not been tested on real hardware yet.
+The first four have been tested on the prototype. See [Where things stand](#where-things-stand) for the rest.
 
 ### Visits between devices
 
@@ -215,20 +239,6 @@ pet/
   *.html *.js      The website
   *.py             The art pipeline
 ```
-
-## Status and ideas
-
-Working today: the firmware on the prototype, the simulator, the creator, the Claude Code link.
-
-Not done yet, and good places to start if you want to contribute:
-
-- loading a companion designed in the creator onto a device (today the firmware ships with one built-in character)
-- accounts, so a companion follows you between browsers and devices
-- English and other languages for the on-screen text
-- testing sounds, microSD backup and device-to-device visits on hardware (visits work between two simulators)
-- sending the visitor's artwork between devices, so companions of different species see each other as they are
-- using the companion's name in the on-screen text, which still says Ilun
-- a printable case
 
 ## License
 
