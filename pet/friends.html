@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mes amis</title>
+<style>
+  body { margin: 0; background: #15131c; color: #d8d3ea; font: 15px/1.5 -apple-system, system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 20px 60px; }
+  a { color: #c9b3ff; }
+  h1 { font-size: 24px; margin: 8px 0 4px; color: #efeaff; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #a79fc4; margin: 34px 0 12px; }
+  p { margin: 0 0 10px; color: #a79fc6; max-width: 62ch; }
+  .box { background: #1b1926; border: 1px solid #2f2a40; border-radius: 12px; padding: 16px 18px; }
+  .box p:last-child { margin-bottom: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pass { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .face { width: 96px; height: 96px; image-rendering: pixelated; border-radius: 14px; background: #262233; flex: none; }
+  .face.small { width: 56px; height: 56px; border-radius: 10px; }
+  .code { font: 600 28px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; color: #ffe066; margin: 2px 0 8px; }
+  .name { font-size: 18px; color: #efeaff; margin: 0; }
+  .who { flex: 1; min-width: 120px; }
+  .who small { color: #8f88ab; }
+  .item { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid #2f2a40; flex-wrap: wrap; }
+  .item:first-child { border-top: 0; padding-top: 0; }
+  .item:last-child { padding-bottom: 0; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #544c73; margin-right: 6px; }
+  .dot.on { background: #7be08a; }
+  button, select, input { font: inherit; background: #3a3450; color: #e8e4f6; border: 1px solid #544c73; border-radius: 8px; padding: 7px 13px; }
+  button { cursor: pointer; }
+  button:hover { background: #463f60; }
+  button.go { background: #e8873a; border-color: #f6ad6f; color: #20140a; font-weight: 600; }
+  button.go:hover { background: #f09a52; }
+  button.quiet { background: none; border-color: transparent; color: #8f88ab; }
+  input { background: #262233; color: #efeaff; text-transform: uppercase; letter-spacing: .1em; width: 11em; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="index.html">← Mes compagnons</a></p>
+  <h1>Mes amis</h1>
+  <p>Les compagnons amis se rendent visite à distance, comme deux appareils voisins. On devient amis en s'échangeant un code, de vive voix ou par message : personne ne peut vous trouver par hasard.</p>
+  <p id="chooser" class="row" hidden><label for="who">Compagnon</label> <select id="who"></select></p>
+
+  <div class="box" id="closed" hidden>
+    <p><strong id="closed-name"></strong> n'a pas encore de carte d'ami.</p>
+    <p>En créer une envoie au service d'Ilun son nom et son apparence, rien d'autre. Vous pourrez la supprimer à tout moment. <a href="privacy.html">Ce qui est partagé, en détail</a>.</p>
+    <p><button class="go" id="join">Créer sa carte d'ami</button></p>
+  </div>
+
+  <div id="opened" hidden>
+    <div class="box pass">
+      <canvas class="face" id="face" width="64" height="64"></canvas>
+      <div class="who">
+        <p class="name" id="my-name"></p>
+        <p class="code" id="my-code"></p>
+        <div class="row"><button id="copy">Copier le code</button><button id="share" hidden>Partager</button></div>
+      </div>
+    </div>
+
+    <h2>Ajouter un ami</h2>
+    <div class="box">
+      <form id="add" class="row">
+        <input id="their" maxlength="9" placeholder="CODE AMI" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <button class="go">Demander en ami</button>
+      </form>
+      <p id="note" style="margin-top: 10px">L'autre compagnon doit accepter. S'il vous a déjà demandé, vous devenez amis tout de suite.</p>
+    </div>
+
+    <div id="asked-part" hidden><h2>Demandes reçues</h2><div class="box" id="asked"></div></div>
+    <div id="cards-part" hidden><h2>Passés vous voir</h2><div class="box" id="cards"></div></div>
+    <h2>Amis</h2>
+    <div class="box" id="list"></div>
+    <div id="wait-part" hidden><h2>En attente de réponse</h2><div class="box" id="waiting"></div></div>
+
+    <h2>Visites</h2>
+    <div class="box">
+      <p>Ouvrez votre compagnon : quand un ami est ouvert lui aussi, il apparaît dans les voyages, derrière la boîte de transport. Les compagnons s'échangent seulement des gestes : visite, caresse, goûter, balle, cadeau, duel. Aucun message écrit.</p>
+      <p><a id="open-pet" href="simulator.html">Ouvrir mon compagnon</a></p>
+    </div>
+
+    <h2>Carte d'ami</h2>
+    <div class="box">
+      <p>Supprimer la carte efface ce compagnon du service et de la liste de ses amis. Lui-même reste ici, avec toute sa vie. <a href="privacy.html">Confidentialité</a>.</p>
+      <p><button id="leave">Supprimer la carte d'ami</button></p>
+    </div>
+  </div>
+</main>
+<script src="editor/roles.js"></script>
+<script src="editor/character.js"></script>
+<script src="companions.js"></script>
+<script src="friends.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const WORDS = { net: "Le service ne répond pas. Vérifiez la connexion et réessayez.", unknown: "Ce code ne correspond à aucun compagnon.", code: "Ce code n'est pas valable. Il fait huit caractères.", full: "Votre liste d'amis est pleine (vingt amis).", theirs: "La liste d'amis de ce compagnon est pleine.", slow: "Doucement ! Réessayez dans une minute.", key: "Cette carte d'ami n'existe plus. Vous pouvez en créer une nouvelle.", none: "Cette demande n'existe plus." };
+const say = (t, bad) => { $("note").textContent = t; $("note").style.color = bad ? "#ffb08a" : ""; };
+const tidy = v => v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+const all = Companions.all();
+let me = Companions.find(new URLSearchParams(location.search).get("c")) || all[0], timer = 0;
+
+async function face(cv, look) {
+  const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
+  g.clearRect(0, 0, 64, 64);
+  try { g.drawImage(await Character.cat({ cat: (look && look.cat) || {} }, (look && look.stage) || "adult"), 0, 0, 64, 69, 0, -3, 64, 69); } catch (e) {}
+}
+function line(f, ...actions) {
+  const cv = el("canvas", { className: "face small", width: 64, height: 64 });
+  face(cv, f.look);
+  return el("div", { className: "item" }, cv, el("div", { className: "who" }, el("p", { className: "name", textContent: f.name || f.code }), f.sub ? el("small", {}, ...f.sub) : ""), el("div", { className: "row" }, ...actions));
+}
+const act = (label, run, cls) => el("button", { textContent: label, className: cls || "", onclick: async e => { e.target.disabled = true; try { await run(); } catch (err) { say(WORDS[err.message] || WORDS.net, true); if (err.message === "key") { localStorage.removeItem("ilun-friend-" + me.id); } } show(); } });
+
+async function show() {
+  clearTimeout(timer);
+  const pass = Friends.pass(me.id), name = me.character.name || "Ilun";
+  $("closed").hidden = !!pass; $("opened").hidden = !pass;
+  $("closed-name").textContent = name;
+  if (!pass) return;
+  $("my-name").textContent = name; $("my-code").textContent = pass.code.slice(0, 4) + " " + pass.code.slice(4);
+  $("open-pet").href = "simulator.html?c=" + encodeURIComponent(me.id);
+  face($("face"), Friends.profile(me).look);
+  let data;
+  try { await Friends.sync(me); data = await Friends.call(me, "friends"); }
+  catch (err) { if (err.message === "key") { localStorage.removeItem("ilun-friend-" + me.id); return show(); } $("list").replaceChildren(el("p", { textContent: WORDS.net })); timer = setTimeout(show, 15000); return; }
+  const by = s => data.friends.filter(f => f.state === s);
+  $("asked-part").hidden = !by("asked").length; $("wait-part").hidden = !by("wait").length; $("cards-part").hidden = !data.cards.length;
+  $("asked").replaceChildren(...by("asked").map(f => line(f, act("Accepter", () => Friends.call(me, "answer", { to: f.code, yes: true }), "go"), act("Refuser", () => Friends.call(me, "answer", { to: f.code, yes: false })))));
+  $("waiting").replaceChildren(...by("wait").map(f => line({ ...f, name: f.code.slice(0, 4) + " " + f.code.slice(4) }, act("Annuler", () => Friends.call(me, "drop", { to: f.code }), "quiet"))));
+  $("cards").replaceChildren(...data.cards.map(c => el("p", { textContent: `${c.name} est passé voir ${name} le ${new Date(c.at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}.` })), el("p", {}, act("C'est vu", () => Friends.call(me, "seen", {}), "quiet")));
+  const friends = by("ok").sort((a, b) => b.online - a.online || a.name.localeCompare(b.name));
+  $("list").replaceChildren(...(friends.length ? friends.map(f => line({ ...f, sub: [el("span", { className: "dot" + (f.online ? " on" : "") }), f.online ? "réveillé" : "absent"] },
+    f.online ? "" : act("Laisser une carte", async () => { await Friends.call(me, "card", { to: f.code }); say(`${name} a laissé sa carte chez ${f.name}.`); }),
+    act("Retirer", async () => { if (confirm(`Retirer ${f.name} des amis de ${name} ?`)) await Friends.call(me, "drop", { to: f.code }); }, "quiet"))) : [el("p", { textContent: "Pas encore d'ami. Donnez votre code à quelqu'un, ou entrez le sien." })]));
+  timer = setTimeout(show, 20000);
+}
+
+if (all.length > 1) {
+  $("chooser").hidden = false;
+  $("who").append(...all.map(c => el("option", { value: c.id, textContent: c.character.name || "Sans nom", selected: c.id === me.id })));
+  $("who").onchange = () => { me = Companions.find($("who").value); say("L'autre compagnon doit accepter. S'il vous a déjà demandé, vous devenez amis tout de suite."); show(); };
+}
+$("join").onclick = async e => { e.target.disabled = true; try { await Friends.join(me); } catch (err) { alert(WORDS.net); } e.target.disabled = false; show(); };
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText(Friends.pass(me.id).code); $("copy").textContent = "Copié"; } catch (e) { $("copy").textContent = "Copie impossible"; } setTimeout(() => { $("copy").textContent = "Copier le code"; }, 1800); };
+if (navigator.share) { $("share").hidden = false; $("share").onclick = () => navigator.share({ text: `Le code d'ami de ${me.character.name || "mon compagnon"} dans Ilun : ${Friends.pass(me.id).code}` }).catch(() => {}); }
+$("their").oninput = () => { $("their").value = tidy($("their").value); };
+$("add").onsubmit = async e => {
+  e.preventDefault();
+  const to = tidy($("their").value);
+  try { const r = await Friends.call(me, "ask", { to }); $("their").value = ""; say(r.state === "ok" ? "Vous êtes amis !" : "Demande envoyée. Il reste à l'autre compagnon d'accepter."); }
+  catch (err) { say(WORDS[err.message] || WORDS.net, true); }
+  show();
+};
+$("leave").onclick = async () => {
+  if (!confirm(`Supprimer la carte d'ami de ${me.character.name || "ce compagnon"} ? Ses amis ne le verront plus.`)) return;
+  try { await Friends.leave(me); } catch (err) { alert(WORDS.net); }
+  show();
+};
+show();
+</script>
+</body>
+</html>

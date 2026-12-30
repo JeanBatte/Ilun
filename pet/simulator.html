@@ -53,6 +53,7 @@
 <script src="editor/character.js"></script>
 <script src="decor.js"></script>
 <script src="companions.js"></script>
+<script src="friends.js"></script>
 <script>
 
 const ME = Companions.find(new URLSearchParams(location.search).get("c")) || Companions.find(Companions.FIRST) || Companions.all()[0];
@@ -738,7 +739,24 @@ let asking = null, helloT = 0, autoT = 0;
 const hasCrate = () => hasItem(I_CRATE) || TEST_CRATE;
 const myLook = () => ({ cat: (ME ? ME.character : Character.DEFAULT).cat, stage: Pet.stage() });
 const near = () => [...peers.values()].filter(q => performance.now() - q.seen < 15000);
-const send = m => { if (NET && Pet.s.powered) NET.postMessage(Object.assign({ from: MY_ID, name: NAME }, m)); };
+const FAR = ME && typeof Friends !== "undefined" ? Friends.link(ME, m => { if (m.t === "cards") farCards(); else if (m.t !== "friends") netIn(m); }) : null;
+let farBeat = 0;
+const send = m => {
+  if (!Pet.s.powered) return;
+  if (typeof m.to === "string" && m.to[0] === "@") { if (FAR) FAR.send(m); return; }
+  if (NET) NET.postMessage(Object.assign({ from: MY_ID, name: NAME }, m));
+  if (FAR && m.t === "hello" && farBeat++ % 2 === 0) FAR.send(m);
+};
+async function farCards() {
+  try {
+    const cards = (await Friends.call(ME, "friends")).cards;
+    if (!cards.length) return;
+    await Friends.call(ME, "seen", {});
+    const names = [...new Set(cards.map(c => c.name))];
+    setTimeout(() => Pet.do("happy", 3.4, names.length > 1 ? `${names[0]} et ${names[1]} sont passés me voir !` : `${names[0]} est passé me voir !`), 5000);
+  } catch (e) {}
+}
+if (FAR) farCards();
 const calm = () => canRoam() && !asking;
 const canTrip = () => hasCrate() && canRoam();
 function befriend(name) {
@@ -752,11 +770,11 @@ function goVisit(q) {
   Pet.do("look", 2, `Je vais voir ${q.name} ?`);
   return true;
 }
-if (NET) NET.onmessage = e => {
-  const m = e.data;
+if (NET) NET.onmessage = e => netIn(e.data);
+function netIn(m) {
   if (!m || m.from === MY_ID || !Pet.s.powered) return;
   if (m.t === "hello") { peers.set(m.from, { id: m.from, name: m.name, seen: performance.now() }); return; }
-  if (m.to !== MY_ID) return;
+  if (m.to !== MY_ID && m.to !== "@me") return;
   if (m.t === "duel") { if (visit && visit.kind === "_trip" && visit.peerId === m.from && visit.away) { if (m.n === 1) duel = null; duelRound(m.n, m.wait); } return; }
   if (m.t === "tap") { if (duel && duel.peer === m.from && m.n === duel.n) duel.theirs = m.ms; return; }
   if (m.t === "ask") {
@@ -774,9 +792,9 @@ if (NET) NET.onmessage = e => {
     if (m.t === "yes" && startVisit("_trip")) { visit.peer = who.name; visit.peerId = who.to; visit.back = 6.6 + STAY; visit.memo = []; visit.room = m.room || 0; visit.figs = m.figs || []; }
     else Pet.do("look", 2.6, `${who.name} est occupé. Plus tard !`);
   }
-};
+}
 function updateNet(dt) {
-  if (!NET || !Pet.s.powered) return;
+  if ((!NET && !FAR) || !Pet.s.powered) return;
   if ((helloT -= dt) <= 0) { helloT = 4; send({ t: "hello" }); }
   if (asking && (asking.t -= dt) <= 0) { const who = asking; asking = null; Pet.do("look", 2.6, `${who.name} ne répond pas. Plus tard !`); }
   const around = near();

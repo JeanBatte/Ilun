@@ -35,6 +35,12 @@
   <p>Créez un compagnon, donnez-lui des proches et une maison, puis laissez-le vivre ici ou sur son appareil.</p>
   <div class="grid" id="list"></div>
 
+  <h2>Mes amis</h2>
+  <div class="box">
+    <p><strong>Des compagnons amis, même loin.</strong> Échangez un code avec quelqu'un que vous connaissez : vos compagnons pourront se rendre visite à distance, se faire un cadeau ou laisser une carte.</p>
+    <p><a class="btn go" href="friends.html">Mes amis</a></p>
+  </div>
+
   <h2>Mes appareils</h2>
   <div class="box">
     <p><strong>Installer un appareil par Bluetooth.</strong> Sur l'appareil, ouvrez « i », « Wi-Fi », puis « Régler le Wi-Fi » ou « Ajouter un réseau » (ou appuyez 3 secondes sur le bouton au dos). Un code à six chiffres s'affiche.</p>
@@ -61,6 +67,7 @@
   <h2>Mon compte</h2>
   <div class="box">
     <p>Vos compagnons sont enregistrés dans ce navigateur uniquement. Le compte en ligne, qui les suivra d'un écran à l'autre et jusqu'à l'appareil, n'est pas encore en place.</p>
+    <p><a href="privacy.html" style="color: #c9b3ff">Confidentialité</a></p>
   </div>
 </main>
 <script src="editor/roles.js"></script>
@@ -84,7 +91,8 @@ function card(c) {
   const life = Companions.life(c.id), h = life ? life.age / 3600 : 0, stage = AGES.find(a => h < a[1])[0];
   const cv = el("canvas", { width: 320, height: 208 });
   thumbnail(cv, c, stage);
-  const meta = life ? `${AGE_LABELS[stage]} · ${h < 48 ? Math.round(h) + " h" : (h / 24).toFixed(1) + " j"} d'éveil · ${life.embers || 0} braises` : "pas encore né : ouvrez-le pour qu'il arrive";
+  const kind = stage === "baby" && (c.character.cat.species || "cat") !== "cat" ? "bébé" : AGE_LABELS[stage];
+  const meta = life ? `${kind} · ${h < 48 ? Math.round(h) + " h" : (h / 24).toFixed(1) + " j"} d'éveil · ${life.embers || 0} braises` : "pas encore né : ouvrez-le pour qu'il arrive";
   return el("div", { className: "card" }, cv, el("h3", { textContent: c.character.name || "Sans nom" }), el("p", { className: "meta", textContent: meta }),
     el("p", { className: "meta", textContent: "Vit ici, dans l'application" }),
     el("div", { className: "row" },

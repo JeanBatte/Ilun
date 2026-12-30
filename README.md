@@ -42,7 +42,8 @@ Written and installed on the prototype, but not yet seen working on real hardwar
 - weather, seasons, birthdays, the album and the night light on the device, and the settings page served by the device
 - English on the device screen, the companion's own name in its sentences, and the code that opens the settings page
 - several remembered Wi-Fi networks, and birthday reminders ahead of the day
-- the Android and Windows apps, which have been built but not yet tried on a phone or a PC
+- the Android and Windows apps: the Android one installs and runs the creator, the rest is untested
+- friends at a distance: tried between two simulators through the relay, not yet between two phones
 - the gift and the two player game between two devices (needs a second board)
 
 ### To do
@@ -221,9 +222,26 @@ npm run windows
 
 `npm run desktop` opens the desktop app without packaging it. The Android project is generated in `app/android` and is not tracked.
 
+## Friends at a distance
+
+Two companions can be friends without being on the same network. Each companion gets a friend card with an eight character code. You give the code to someone you know, they enter it, and both sides accept. There is no directory and no search, so nobody finds you by chance.
+
+Friends then show up in the Trips panel when both are open, and visits work as between two neighbouring devices: stroking, snack, ball, gift, duel. When the friend is away, a companion can leave a visiting card instead. Companions only exchange these fixed gestures. There is no free text and no picture, which is what keeps this safe for children and free of moderation.
+
+The relay in `relay/` is a small Cloudflare Worker with one Durable Object per companion. It stores the code, the companion's name and look, its friends and the pending visiting cards. It never sees an e-mail, a person's name, a location or the names of the companion's family, and it forwards visit signals without keeping them. A card unused for six months deletes itself. `pet/privacy.html` says all this to users in plain words.
+
+To run your own relay:
+
+```bash
+cd relay
+npx wrangler deploy
+```
+
+Then put its address in `RELAY` at the top of `pet/friends.js`. Friends work in the apps and on the website for now. Devices do not talk to the relay yet.
+
 ## The website
 
-The site is static: no build step, no server code, and everything is stored in the browser's local storage.
+The site is static: no build step, no server code, and everything is stored in the browser's local storage. Only the optional friends go through the relay.
 
 ```bash
 python3 -m http.server 8765 --directory pet
@@ -237,6 +255,8 @@ Then open `http://localhost:8765`.
 | `simulator.html` | The device in the browser, with the same rules as the firmware |
 | `duo.html` | Two simulators side by side that talk to each other like two neighbouring devices, to try visits without hardware |
 | `editor.html` | The creator: species, colours, markings, the two human characters, room colours and furniture |
+| `friends.html` | Friend cards, requests and the list of friends |
+| `privacy.html` | What stays on your side and what goes online |
 
 Seven species are available: cat, dog, rabbit, mouse, bird, iguana and spider.
 
@@ -290,6 +310,7 @@ pet/
   *.html *.js      The website
   *.py             The art pipeline
 app/               Android and Windows wrappers around the website
+relay/             Cloudflare Worker that links friends at a distance
 ```
 
 ## License
