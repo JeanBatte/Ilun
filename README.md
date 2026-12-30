@@ -12,6 +12,20 @@ The same companion also lives in the browser: a simulator mirrors the device, an
   <img src="pet/docs/evening.png" alt="Evening, while Claude Code is working" width="32%">
 </p>
 
+## What's new
+
+December 2026:
+
+- **Visits between companions.** With the travel crate, a companion travels to a nearby device, stays a few minutes and comes home. It can be called back at any time.
+- **Things to do with a visitor.** Stroke it, share a snack or play ball together.
+- **Memories.** A companion remembers its friends, their family and the place it saw, and brings them up later on its own.
+- **Neighbours page.** `duo.html` runs two simulators side by side, to try visits without any hardware.
+- **Shop objects.** A travel crate, a litter box, a toy, a kibble robot and a cat flap, each making daily life a little easier.
+- **Garden notebook.** Small creatures pass through the garden; catch them with a tap to complete a field notebook.
+- **A finer grooming animation**, and family visits that now happen at least once every 30 to 60 minutes awake.
+
+Details are in [What it does](#what-it-does) and [Visits between devices](#visits-between-devices).
+
 Design rules that shaped everything:
 
 - Always positive. The companion is never sad for long, never punished, and never dies. When it gets very old it is simply reborn.
