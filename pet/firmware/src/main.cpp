@@ -285,6 +285,7 @@ void endVisit() {
   for (Actor &a : actors) a = Actor();
   ian = {};
   trip.on = trip.box = trip.hide = trip.away = false;
+  pet.absent = false;
 }
 
 void updateVisit(float dt) {
@@ -490,6 +491,7 @@ void updateVisit(float dt) {
       const float park = 236, back = trip.back;
       end = back + 3.3f; home = 0;
       trip.hide = t >= 1.7f && t < back + 1.4f;
+      pet.absent = trip.hide;
       trip.away = t >= 3.2f && t < back;
       trip.box = !trip.away;
       if (t < 1) trip.crate = 380 + (park - 380) * t;

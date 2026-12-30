@@ -154,6 +154,7 @@ const Pet = {
     const s = this.s, tr = s.traits, m = this.mod();
     if (s.act === "burn") return this.phase("ashes", 7);
     if (s.act === "ashes") return this.reborn();
+    if (visit && visit.hideCat) return this.do("idle", 3);
     if (s.lightsOff || s.ene < 15 || (s.napping && s.ene < 60)) {
       s.napping = !s.lightsOff && s.ene < 60;
       return this.do("sleep", 6);
@@ -1290,7 +1291,7 @@ function drawVisit() {
       sprite("ball", G.x + 24 + (cx - 48 - G.x) * a, FLOOR - 24 - Math.sin(k * Math.PI) * 56, 2);
     }
   }
-  if (visit.away) { box(60, 96, 200, 30, "#1c1a26", "#a884ef"); text(named(`Ilun est chez ${visit.peer}`), 160, 106, "#efeaff", "center"); }
+  if (visit.away) { box(60, 96, 200, 30, "#1c1a26", "#a884ef"); text(`${NAME} est chez ${visit.peer}`, 160, 106, "#efeaff", "center"); }
   if (visit.catTextT > 0 && !visit.hideCat) bubbleAt(visit.catText, 64 + Pet.s.x + 96, 40);
   if (I.on) {
     const a = ANIM[I.act] || ANIM.idle, col = Math.floor((visit.t * 1000 % a[3]) / a[3] * a[2]);

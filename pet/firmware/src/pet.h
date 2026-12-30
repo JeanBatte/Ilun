@@ -58,6 +58,7 @@ class Pet {
   Act act = A_IDLE;
   float actT = 2, x = 0, deedT = 999, pets = 0, bubbleT = 0, desk = 0, surT = 400, visT = 900;
   Deed lastDeed = D_NONE;
+  bool absent = false;
   Stage seen = S_BABY;
   bool napping = false, dirty = false;
   Claude claude = C_NONE;
@@ -181,6 +182,7 @@ class Pet {
 
   void choose() {
     const StageMod &m = mod();
+    if (absent) return phase(A_IDLE, 3);
     if (s.lightsOff || s.ene < 15 || (napping && s.ene < 60)) {
       napping = !s.lightsOff && s.ene < 60;
       return phase(A_SLEEP, 6);
