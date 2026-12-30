@@ -342,7 +342,7 @@ class Pet {
       show(EV_HEARTS, 6); go(A_HAPPY, 3, TXT[s.bondMiles++]); dirty = true;
     } else if (s.hourMiles < 9 && s.total / 3600 >= HOURS[s.hourMiles]) {
       char line[48];
-      snprintf(line, sizeof(line), "Déjà %u heures ensemble !", HOURS[s.hourMiles++]);
+      snprintf(line, sizeof(line), tx("Déjà %u heures ensemble !"), HOURS[s.hourMiles++]);
       show(EV_CONFETTI, 5); go(A_HAPPY, 3, line); dirty = true;
     }
   }

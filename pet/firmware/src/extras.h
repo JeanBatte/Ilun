@@ -27,6 +27,7 @@ void saveCfg() { prefs.putBytes("cfg", &cfg, sizeof(cfg)); }
 
 void keepMemo(uint8_t kind, uint8_t arg, const char *name) {
   int d = 0, m = 0, y = 0;
+  if (testD || testWx >= 0 || testSeason >= 0) return;
   today(d, m, y);
   bool yearly = kind == K_SNOW || kind == K_FEAST || kind == K_BDAY || kind == K_MINE;
   for (const Memo &e : album) if (e.kind == kind && e.arg == arg && !strncmp(e.name, name, 12) && (!yearly || e.y == y % 100) && (kind != K_GIFT || (e.d == d && e.m == m))) return;
@@ -36,19 +37,19 @@ void keepMemo(uint8_t kind, uint8_t arg, const char *name) {
 }
 void memoText(const Memo &e, char *out, size_t size) {
   switch (e.kind) {
-    case K_SNOW: strlcpy(out, "Il a neigé !", size); break;
-    case K_FEAST: strlcpy(out, FEASTS[e.arg % 4].line, size); if (char *c = strstr(out, " !")) *c = 0; break;
-    case K_BDAY: snprintf(out, size, "Anniversaire : %s", e.name); break;
+    case K_SNOW: strlcpy(out, tx("Il a neigé !"), size); break;
+    case K_FEAST: strlcpy(out, tx(FEASTS[e.arg % 4].line), size); if (char *c = strchr(out, '!')) { *c = 0; if (c > out && c[-1] == ' ') c[-1] = 0; } break;
+    case K_BDAY: snprintf(out, size, tx("Anniversaire : %s"), e.name); break;
     case K_MINE: strlcpy(out, "Mon anniversaire", size); break;
-    case K_ROOM: snprintf(out, size, "Nouvelle pièce : %s", ROOM_NAMES[e.arg % ROOM_TOTAL]); break;
-    case K_ITEM: snprintf(out, size, "Achat : %s", ITEM_NAMES[e.arg % ITEM_COUNT]); break;
-    case K_TREASURE: snprintf(out, size, "Trésor : %s", BUGS[e.arg % BUG_COUNT].name); break;
-    case K_PAGES: if (e.arg >= BUG_COUNT) strlcpy(out, "Carnet du jardin complet !", size); else if (e.arg == 1) strlcpy(out, "Première page du carnet", size); else snprintf(out, size, "%u pages au carnet", e.arg); break;
-    case K_GREW: snprintf(out, size, e.arg == S_ELDER ? "Devenu sage" : "A grandi : %s", STAGE_NAMES[e.arg]); break;
-    case K_TRIP: snprintf(out, size, "Premier voyage chez %s", e.name); break;
-    case K_GUEST: snprintf(out, size, "Première visite de %s", e.name); break;
-    case K_GIFT: snprintf(out, size, "Cadeau reçu chez %s", e.name); break;
-    case K_DUEL: snprintf(out, size, "Course à la souris avec %s", e.name); break;
+    case K_ROOM: snprintf(out, size, tx("Nouvelle pièce : %s"), tx(ROOM_NAMES[e.arg % ROOM_TOTAL])); break;
+    case K_ITEM: snprintf(out, size, tx("Achat : %s"), tx(ITEM_NAMES[e.arg % ITEM_COUNT])); break;
+    case K_TREASURE: snprintf(out, size, tx("Trésor : %s"), tx(BUGS[e.arg % BUG_COUNT].name)); break;
+    case K_PAGES: if (e.arg >= BUG_COUNT) strlcpy(out, "Carnet du jardin complet !", size); else if (e.arg == 1) strlcpy(out, "Première page du carnet", size); else snprintf(out, size, tx("%u pages au carnet"), e.arg); break;
+    case K_GREW: snprintf(out, size, e.arg == S_ELDER ? tx("Devenu sage") : tx("A grandi : %s"), tx(STAGE_NAMES[e.arg])); break;
+    case K_TRIP: snprintf(out, size, tx("Premier voyage chez %s"), e.name); break;
+    case K_GUEST: snprintf(out, size, tx("Première visite de %s"), e.name); break;
+    case K_GIFT: snprintf(out, size, tx("Cadeau reçu chez %s"), e.name); break;
+    case K_DUEL: snprintf(out, size, tx("Course à la souris avec %s"), e.name); break;
     default: out[0] = 0;
   }
 }
@@ -60,7 +61,7 @@ void drawAlbum() {
   char line[48];
   box(30, 24, 260, 176, INK, LILAC);
   text("Album", 44, 30, YELLOW, 0, 2);
-  snprintf(line, sizeof(line), "%d/%d", albumPage + 1, pages); text(line, 276, 34, MUTED, 2);
+  snprintf(line, sizeof(line), pages > 1 ? "<  %d/%d  >" : "%d/%d", albumPage + 1, pages); text(line, 276, 34, pages > 1 ? PAPER : MUTED, 2);
   if (!n) text("Les beaux moments viendront ici.", 160, 100, MUTED, 1);
   for (int i = 0; i < 8; i++) {
     int k = n - 1 - albumPage * 8 - i;
@@ -70,15 +71,14 @@ void drawAlbum() {
     text(line, 38, 52 + i * 15, LILAC);
     memoText(e, line, 37); text(line, 74, 52 + i * 15, PAPER);
   }
-  if (pages > 1) { box(36, 178, 26, 18, BTN, EDGE); text("<", 49, 183, PAPER, 1); box(258, 178, 26, 18, BTN, EDGE); text(">", 271, 183, PAPER, 1); }
-  text("(touchez ailleurs pour fermer)", 160, 186, EDGE, 1);
+  menuFoot(true);
 }
 void albumTap(int x, int y) {
   int n = 0;
   for (const Memo &e : album) n += e.kind != 0;
   int pages = (n + 7) / 8;
-  if (pages > 1 && y >= 172 && y < 200 && (x < 70 || x > 250) && x >= 30 && x <= 290) { albumPage = (albumPage + (x < 70 ? pages - 1 : 1)) % pages; return; }
-  menu = M_NONE;
+  if (menuFootTap(x, y, true)) return;
+  if (pages > 1 && y >= 24 && y < 48 && x >= 196 && x <= 290) albumPage = (albumPage + (x < 246 ? pages - 1 : 1)) % pages;
 }
 
 uint16_t wxTint(uint16_t c) {
@@ -115,8 +115,8 @@ void weatherSay() {
                                           {"Il pleut dehors.", "On est bien, au sec."}, {"Oh, de la neige !", "Tout est blanc dehors !"}, {"Ça gronde dehors !", "Un orage ! On reste au chaud."}};
   static char line[40];
   int8_t k = weather();
-  if (testWx < 0 && wxTemp <= 2 && random(3) == 0) snprintf(line, sizeof(line), "Brr, %d° dehors !", wxTemp);
-  else if (testWx < 0 && wxTemp >= 28 && wxTemp < 60 && random(3) == 0) snprintf(line, sizeof(line), "Quelle chaleur, %d° !", wxTemp);
+  if (testWx < 0 && wxTemp <= 2 && random(3) == 0) snprintf(line, sizeof(line), tx("Brr, %d° dehors !"), wxTemp);
+  else if (testWx < 0 && wxTemp >= 28 && wxTemp < 60 && random(3) == 0) snprintf(line, sizeof(line), tx("Quelle chaleur, %d° !"), wxTemp);
   else strlcpy(line, LINES[k][random(2)], sizeof(line));
   pet.go(A_LOOK, 3.2f, line);
 }
@@ -149,6 +149,35 @@ void drawSky(uint32_t now, const int16_t zone[12][4], uint8_t zoneN) {
   if (se == 2 && nightAmt(hourNow()) > 0.5f) for (int i = 0; i < 6; i++) if (sinf(T * 1.7f + i * 2.1f) > 0.2f) rect(30 + (int)(i * 57 + sinf(T * 0.4f + i) * 20) % 260, 70 + (i * 37) % 90 + (int)(cosf(T * 0.5f + i) * 8), 2, 2, rgb(246, 255, 138));
 }
 
+void remindScan() {
+  static uint16_t said[6] = {};
+  static const char *const DAYS[7] = {"Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"};
+  static char line[56];
+  int d, m, y;
+  float h = hourNow();
+  if (!today(d, m, y) || h < 0 || !calm()) return;
+  struct tm a = {};
+  a.tm_mday = d; a.tm_mon = m - 1; a.tm_year = y - 1900; a.tm_hour = 12;
+  time_t now = mktime(&a);
+  for (int i = 0; i < 6; i++) {
+    const auto &e = cfg.dates[i];
+    if (!e.name[0]) continue;
+    struct tm b = {};
+    b.tm_mday = e.d; b.tm_mon = e.m - 1; b.tm_year = y - 1900 + (e.m < m || (e.m == m && e.d < d)); b.tm_hour = 12;
+    time_t then = mktime(&b);
+    int left = (int)((then - now + 43200) / 86400), slot = 0;
+    if (left == 1) slot = h >= 7 && h < 12 ? 1 : h >= 18 && h < 22 ? 2 : 0;
+    else if (left >= 2 && left <= 6 && a.tm_wday == 1 && h >= 7 && h < 21) slot = 3;
+    uint16_t key = (a.tm_yday + 1) * 4 + slot;
+    if (!slot || said[i] == key) continue;
+    said[i] = key;
+    if (slot == 3) snprintf(line, sizeof(line), tx("%s : anniversaire de %s !"), tx(DAYS[b.tm_wday]), e.name);
+    else snprintf(line, sizeof(line), slot == 1 ? tx("Demain : anniversaire de %s !") : tx("Rappel : anniversaire de %s demain !"), e.name);
+    pet.go(A_ATTENTION, 4.2f, line); play(S_HAPPY);
+    return;
+  }
+}
+
 const uint16_t RAINBOW[6] = {rgb(255, 90, 90), rgb(255, 176, 60), rgb(255, 224, 102), rgb(123, 224, 138), rgb(126, 200, 255), rgb(201, 160, 255)};
 void partyScan() {
   int d, m, y;
@@ -157,8 +186,8 @@ void partyScan() {
   if (!today(d, m, y)) return;
   if (!cfg.born[0] && !testD) { cfg.born[0] = d; cfg.born[1] = m; cfg.born[2] = y % 100; saveCfg(); }
   auto add = [&](uint8_t kind, uint8_t arg, const char *who) { if (party.n < 4) { party.kind[party.n] = kind; party.arg[party.n] = arg; strlcpy(party.who[party.n], who, 13); party.n++; } return party.line[party.n - 1]; };
-  for (const auto &e : cfg.dates) if (e.name[0] && e.d == d && e.m == m && party.n < 4) snprintf(add(K_BDAY, 0, e.name), 44, "Joyeux anniversaire, %s !", e.name);
-  if (cfg.born[0] == d && cfg.born[1] == m && cfg.born[2] < y % 100 && party.n < 4) { int a = y % 100 - cfg.born[2]; snprintf(add(K_MINE, 0, ""), 44, "C'est mon anniversaire ! %d an%s !", a, a > 1 ? "s" : ""); }
+  for (const auto &e : cfg.dates) if (e.name[0] && e.d == d && e.m == m && party.n < 4) snprintf(add(K_BDAY, 0, e.name), 44, tx("Joyeux anniversaire, %s !"), e.name);
+  if (cfg.born[0] == d && cfg.born[1] == m && cfg.born[2] < y % 100 && party.n < 4) { int a = y % 100 - cfg.born[2]; snprintf(add(K_MINE, 0, ""), 44, tx("C'est mon anniversaire ! %d an%s !"), a, a > 1 ? "s" : ""); }
   for (int i = 0; i < 4; i++) if (FEASTS[i].d == d && FEASTS[i].m == m && party.n < 4) strlcpy(add(K_FEAST, i, ""), FEASTS[i].line, 44);
   if (party.n && !was) partyAt = (millis() + 6000) | 1;
 }
@@ -191,8 +220,8 @@ const char *takeGift() {
   if (k < -1) return nullptr;
   trip.gift = -2;
   keepMemo(K_GIFT, 0, trip.peer);
-  if (k >= 0 && k < BUG_COUNT && !(zoo >> k & 1)) { zoo |= 1UL << k; prefs.putUInt("zoo2", zoo); snprintf(line, sizeof(line), "%s m'a offert une page : %s !", trip.peer, BUGS[k].name); }
-  else { pet.earn(5); snprintf(line, sizeof(line), "%s m'a offert un biscuit !", trip.peer); }
+  if (k >= 0 && k < BUG_COUNT && !(zoo >> k & 1)) { zoo |= 1UL << k; prefs.putUInt("zoo2", zoo); snprintf(line, sizeof(line), tx("%s m'a offert une page : %s !"), trip.peer, tx(BUGS[k].name)); }
+  else { pet.earn(5); snprintf(line, sizeof(line), tx("%s m'a offert un biscuit !"), trip.peer); }
   return line;
 }
 
@@ -219,7 +248,7 @@ void updateDuel(float dt) {
     if (duel.n >= DUEL_N) {
       bool won = duel.me > duel.them;
       pet.earn(won ? 8 : 5); keepMemo(K_DUEL, 0, trip.peer);
-      if (duel.host) { if (won) strcpy(line, "J'ai gagné !"); else if (duel.me == duel.them) strcpy(line, "Égalité !"); else snprintf(line, sizeof(line), "Bravo, %s !", trip.peer); pet.say(line, 2.4f); }
+      if (duel.host) { if (won) strcpy(line, "J'ai gagné !"); else if (duel.me == duel.them) strcpy(line, "Égalité !"); else snprintf(line, sizeof(line), tx("Bravo, %s !"), trip.peer); pet.say(line, 2.4f); }
       duel.on = false;
     } else if (duel.host) duelRound(duel.n + 1, random(1500, 4000) / 1000.0f);
     else duel.idle = 6;
@@ -241,35 +270,97 @@ void drawDuel() {
   box(50, 58, 220, 112, INK, YELLOW);
   text("Course à la souris", 160, 66, YELLOW, 1);
   snprintf(line, sizeof(line), "%s %u  -  %u %s", myName, duel.me, duel.them, trip.peer); text(line, 160, 84, PAPER, 1);
-  snprintf(line, sizeof(line), "Manche %u/%u", duel.n, DUEL_N); text(line, 160, 156, MUTED, 1);
+  snprintf(line, sizeof(line), tx("Manche %u/%u"), duel.n, DUEL_N); text(line, 160, 156, MUTED, 1);
   if (duel.show > 0) {
-    if (duel.won > 0) snprintf(line, sizeof(line), "Gagné ! %ld ms", (long)duel.mine); else if (duel.won < 0) snprintf(line, sizeof(line), "%s a été plus rapide !", trip.peer); else strcpy(line, "Égalité !");
+    if (duel.won > 0) snprintf(line, sizeof(line), tx("Gagné ! %ld ms"), (long)duel.mine); else if (duel.won < 0) snprintf(line, sizeof(line), tx("%s a été plus rapide !"), trip.peer); else strcpy(line, tx("Égalité !"));
     text(line, 160, 116, GREEN, 1);
   } else if (duel.idle > 0) text("...", 160, 116, MUTED, 1);
   else if (go && duel.mine < 0) { drawBugAt(MOUSE, 146, 100, 4, false); text("Touchez !", 160, 138, YELLOW, 1); }
-  else if (go) { snprintf(line, sizeof(line), "On attend %s...", trip.peer); text(line, 160, 116, MUTED, 1); }
+  else if (go) { snprintf(line, sizeof(line), tx("On attend %s..."), trip.peer); text(line, 160, 116, MUTED, 1); }
   else text(duel.early > 0 ? "Pas encore !" : "Prêt... attendez la souris", 160, 116, MUTED, 1);
 }
 
+char webCode[5] = "", cityLong[48] = "";
+uint32_t webKey = 1, webLock = 0;
+uint8_t webTries = 0;
+const char *both(const char *fr, const char *en) { return lang ? en : fr; }
+void webNewCode() { snprintf(webCode, sizeof(webCode), "%04u", (unsigned)(esp_random() % 10000)); }
+bool webOpen() {
+  char want[14];
+  snprintf(want, sizeof(want), "k=%08lx", (unsigned long)webKey);
+  return wifiWeb.header("Cookie").indexOf(want) >= 0;
+}
+void webHome() { wifiWeb.sendHeader("Location", "/"); wifiWeb.send(303, "text/plain", ""); }
+String webHead() {
+  String h = F("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>");
+  h += htmlSafe(myName);
+  h += F("</title><style>body{font:17px system-ui;background:#1c1a26;color:#efeaff;max-width:24em;margin:2em auto;padding:0 1em}"
+         "input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:.6em;margin:.3em 0 1em;border-radius:8px;border:1px solid #544c73;background:#262233;color:#efeaff}"
+         "button{background:#7a4fe0;border:0;font-weight:600}h1{color:#ffe066}h2{font-size:1em;color:#c9b3ff}.r{display:flex;gap:.4em;align-items:center}.r input{margin-bottom:.4em}.r input+input{width:5em}"
+         ".r span{flex:1}.r button{width:auto;margin:.2em 0;padding:.3em .8em;background:#3a3350}small{color:#a79fc6}</style><h1>");
+  h += htmlSafe(myName);
+  h += "</h1>";
+  return h;
+}
+void webGate() {
+  String h = webHead();
+  bool locked = webLock && (int32_t)(millis() - webLock) < 0;
+  h += "<p>";
+  h += locked ? both("Trop d'essais. Patientez une minute, puis relisez le code sur l'écran.", "Too many tries. Wait a minute, then read the code on the screen again.")
+              : both("Entrez le code affiché sur l'écran, dans le menu Wi-Fi.", "Enter the code shown on the screen, in the Wi-Fi menu.");
+  h += F("</p><form method=post action=/open><input name=k inputmode=numeric maxlength=4 autocomplete=off autofocus><button>");
+  h += both("Ouvrir", "Open");
+  h += F("</button></form>");
+  wifiWeb.send(200, "text/html", h);
+}
+void webUnlock() {
+  if (webLock && (int32_t)(millis() - webLock) < 0) return webHome();
+  webLock = 0;
+  if (wifiWeb.arg("k") == webCode) {
+    char c[48];
+    webTries = 0; webKey = esp_random() | 1;
+    snprintf(c, sizeof(c), "k=%08lx; HttpOnly; SameSite=Strict", (unsigned long)webKey);
+    wifiWeb.sendHeader("Set-Cookie", c);
+  } else if (++webTries >= 5) { webTries = 0; webLock = (millis() + 60000) | 1; webNewCode(); }
+  webHome();
+}
 void cfgPage() {
   if (wifiState == WF_SETUP) return wifiPage();
-  String h = F("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Ilun</title>"
-               "<style>body{font:17px system-ui;background:#1c1a26;color:#efeaff;max-width:24em;margin:2em auto;padding:0 1em}"
-               "input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6em;margin:.3em 0 1em;border-radius:8px;border:1px solid #544c73;background:#262233;color:#efeaff}"
-               "button{background:#7a4fe0;border:0;font-weight:600}h1{color:#ffe066}h2{font-size:1em;color:#c9b3ff}.r{display:flex;gap:.4em}.r input{margin-bottom:.4em}.r input+input{width:5em}small{color:#a79fc6}</style>"
-               "<h1>Ilun</h1><form method=post action=/set><label>Nom du compagnon<input name=n maxlength=11 value=\"");
+  if (!webOpen()) return webGate();
+  String h = webHead();
+  h += F("<form method=post action=/set><label>");
+  h += both("Nom du compagnon", "Companion's name");
+  h += F("<input name=n maxlength=11 value=\"");
   h += htmlSafe(myName);
-  h += F("\"></label><h2>La famille</h2><div class=r>");
+  h += F("\"></label><label>");
+  h += both("Langue", "Language");
+  h += F("<select name=l><option value=0>Français</option><option value=1");
+  if (lang) h += " selected";
+  h += F(">English</option></select></label><h2>");
+  h += both("La famille", "Family");
+  h += F("</h2><div class=r>");
   for (int i = 0; i < 2; i++) { h += "<input name=f"; h += i; h += " maxlength=12 value=\""; h += htmlSafe(cfg.figs[i]); h += "\" style='width:100%'>"; }
-  h += F("</div><h2>Météo</h2><label>Ville<input name=c maxlength=23 value=\"");
-  h += htmlSafe(cfg.located ? cfg.city : "");
-  h += F("\"></label><small>La ville sert uniquement à demander le temps qu'il fait à open-meteo.com.</small><input type=hidden name=la value=\"");
+  h += F("</div><h2>");
+  h += both("Météo", "Weather");
+  h += F("</h2><label>");
+  h += both("Ville", "Town");
+  h += F("<input name=c maxlength=47 value=\"");
+  h += htmlSafe(cfg.located ? (cityLong[0] ? cityLong : cfg.city) : "");
+  h += F("\"></label><small>");
+  h += both("La ville sert uniquement à demander le temps qu'il fait à open-meteo.com.", "The town is only used to ask open-meteo.com for the weather.");
+  h += F("</small><input type=hidden name=la value=\"");
   if (cfg.located) h += String(cfg.lat, 2);
   h += F("\"><input type=hidden name=lo value=\"");
   if (cfg.located) h += String(cfg.lon, 2);
-  h += F("\"><h2>Nuit</h2><label><input type=checkbox name=v style='width:auto'");
+  h += F("\"><h2>");
+  h += both("Nuit", "Night");
+  h += F("</h2><label><input type=checkbox name=v style='width:auto'");
   if (cfg.veil) h += " checked";
-  h += F("> Mode veilleuse</label><h2>Anniversaires (prénom, jour, mois)</h2>");
+  h += "> ";
+  h += both("Mode veilleuse", "Night light");
+  h += F("</label><h2>");
+  h += both("Anniversaires (prénom, jour, mois)", "Birthdays (name, day, month)");
+  h += F("</h2>");
   for (int i = 0; i < 6; i++) {
     const auto &e = cfg.dates[i];
     h += "<div class=r><input name=dn"; h += i; h += " maxlength=12 value=\""; h += htmlSafe(e.name); h += "\"><input name=dd"; h += i; h += " type=number min=1 max=31 value=\"";
@@ -278,20 +369,65 @@ void cfgPage() {
     if (e.name[0]) h += e.m;
     h += "\"></div>";
   }
-  h += F("<p><button>Enregistrer</button></form><script>f=document.forms[0];f.onsubmit=async e=>{if(f.c.value==f.c.defaultValue)return;e.preventDefault();f.la.value=f.lo.value='';"
-         "try{if(f.c.value.trim()){let r=(await(await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name='+encodeURIComponent(f.c.value))).json()).results;"
-         "if(r&&r[0]){f.c.value=r[0].name;f.la.value=r[0].latitude.toFixed(2);f.lo.value=r[0].longitude.toFixed(2)}else{alert('Ville introuvable');return}}}"
-         "catch(x){alert('Pas de réseau pour chercher la ville');return}f.submit()}</script>");
+  h += F("<p><button>");
+  h += both("Enregistrer", "Save");
+  h += F("</button></form><h2>Album</h2>");
+  int shown = 0;
+  for (int i = ALBUM_N - 1; i >= 0; i--) {
+    if (!album[i].kind) continue;
+    char line[48], date[8];
+    memoText(album[i], line, sizeof(line));
+    if (album[i].d) snprintf(date, sizeof(date), "%02u/%02u ", album[i].d, album[i].m); else date[0] = 0;
+    h += "<form class=r method=post action=/del><span>"; h += date; h += htmlSafe(tx(line)); h += "</span><input type=hidden name=i value="; h += i; h += "><button>";
+    h += both("Retirer", "Remove");
+    h += "</button></form>";
+    shown++;
+  }
+  if (!shown) { h += "<small>"; h += tx("Les beaux moments viendront ici."); h += "</small>"; }
+  h += F("<h2>Wi-Fi</h2>");
+  for (int i = 0; i < NET_N; i++) {
+    if (!nets[i].ssid[0]) continue;
+    h += "<form class=r method=post action=/forget><span>"; h += htmlSafe(nets[i].ssid); h += "</span><input type=hidden name=i value="; h += i; h += "><button>";
+    h += both("Oublier", "Forget");
+    h += "</button></form>";
+  }
+  h += "<small>";
+  h += both("Jusqu'à quatre réseaux. Pour en ajouter un : menu Wi-Fi sur l'écran, puis « Ajouter un réseau ».", "Up to four networks. To add one: Wi-Fi panel on the screen, then \"Add a network\".");
+  h += "</small>";
+  h += F("<script>f=document.forms[0];f.onsubmit=async e=>{if(f.c.value==f.c.defaultValue)return;e.preventDefault();f.la.value=f.lo.value='';"
+         "try{if(f.c.value.trim()){let r=(await(await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&name='+encodeURIComponent(f.c.value))).json()).results;"
+         "if(r&&r[0]){f.c.value=r[0].name;f.la.value=r[0].latitude.toFixed(2);f.lo.value=r[0].longitude.toFixed(2)}else{alert('");
+  h += both("Ville introuvable", "Town not found");
+  h += F("');return}}}catch(x){alert('");
+  h += both("Pas de réseau pour chercher la ville", "No network to look up the town");
+  h += F("');return}f.submit()}</script>");
   wifiWeb.send(200, "text/html", h);
 }
+void albumDrop() {
+  if (wifiState == WF_SETUP || !webOpen()) return webHome();
+  int i = wifiWeb.arg("i").toInt();
+  if (wifiWeb.hasArg("i") && i >= 0 && i < ALBUM_N && album[i].kind) {
+    memmove(album + i, album + i + 1, sizeof(Memo) * (ALBUM_N - 1 - i));
+    album[ALBUM_N - 1] = {};
+    prefs.putBytes("album", album, sizeof(album));
+  }
+  webHome();
+}
+void netDrop() {
+  if (wifiState == WF_SETUP || !webOpen()) return webHome();
+  if (wifiWeb.hasArg("i") && netCount() > 1) netForget(wifiWeb.arg("i").toInt());
+  webHome();
+}
 void cfgSave() {
-  if (wifiState == WF_SETUP) { wifiWeb.send(404, "text/plain", ""); return; }
+  if (wifiState == WF_SETUP || !webOpen()) return webHome();
   String v = wifiWeb.arg("n"); v.trim();
   if (v.length()) { strlcpy(myName, v.c_str(), sizeof(myName)); prefs.putString("name", myName); }
+  if (wifiWeb.hasArg("l")) { lang = wifiWeb.arg("l") == "1"; prefs.putUChar("lang", lang); }
   for (int i = 0; i < 2; i++) { v = wifiWeb.arg(i ? "f1" : "f0"); v.trim(); strlcpy(cfg.figs[i], v.c_str(), 13); }
   v = wifiWeb.arg("c"); v.trim();
   cfg.located = v.length() && wifiWeb.arg("la").length() && wifiWeb.arg("lo").length();
-  strlcpy(cfg.city, v.c_str(), sizeof(cfg.city)); cfg.lat = wifiWeb.arg("la").toFloat(); cfg.lon = wifiWeb.arg("lo").toFloat();
+  strlcpy(cfg.city, v.c_str(), sizeof(cfg.city)); strlcpy(cityLong, v.c_str(), sizeof(cityLong)); prefs.putString("city", cityLong);
+  cfg.lat = wifiWeb.arg("la").toFloat(); cfg.lon = wifiWeb.arg("lo").toFloat();
   if (!cfg.located) wxKind = WX_NONE;
   cfg.veil = wifiWeb.hasArg("v");
   for (int i = 0; i < 6; i++) {
@@ -303,7 +439,7 @@ void cfgSave() {
     strlcpy(cfg.dates[i].name, ok ? v.c_str() : "", 13); cfg.dates[i].d = ok ? d : 0; cfg.dates[i].m = ok ? m : 0;
   }
   saveCfg(); wxAt = (millis() + 1500) | 1;
-  wifiWeb.sendHeader("Location", "/"); wifiWeb.send(303, "text/plain", "");
+  webHome();
 }
 
 bool extrasLine(const char *line, Print &out) {
@@ -319,8 +455,15 @@ void extrasSetup() {
   if (prefs.getBytesLength("cfg") == sizeof(cfg)) prefs.getBytes("cfg", &cfg, sizeof(cfg));
   else { strcpy(cfg.figs[0], "Marine"); strcpy(cfg.figs[1], "Ondine"); }
   if (prefs.getBytesLength("album") == sizeof(album)) prefs.getBytes("album", album, sizeof(album));
+  if (prefs.isKey("city")) prefs.getString("city", cityLong, sizeof(cityLong));
+  static const char *keep[] = {"Cookie"};
+  webNewCode(); webKey = esp_random() | 1;
+  wifiWeb.collectHeaders(keep, 1);
   wifiWeb.on("/", HTTP_GET, cfgPage);
+  wifiWeb.on("/open", HTTP_POST, webUnlock);
   wifiWeb.on("/set", HTTP_POST, cfgSave);
+  wifiWeb.on("/del", HTTP_POST, albumDrop);
+  wifiWeb.on("/forget", HTTP_POST, netDrop);
 }
 void extrasLoop(uint32_t now, float dt) {
   static uint32_t tick = 0;
@@ -331,7 +474,7 @@ void extrasLoop(uint32_t now, float dt) {
     tick = now;
     int se = season();
     sunUp = se < 0 ? 8 : SUN[se][0]; sunDown = se < 0 ? 17 : SUN[se][1];
-    partyScan();
+    partyScan(); remindScan();
     if (weather() == WX_SNOW) keepMemo(K_SNOW, 0, "");
     uint8_t st = pet.stage();
     if (stageWas != 255 && st > stageWas) keepMemo(K_GREW, st, "");

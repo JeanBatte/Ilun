@@ -151,7 +151,7 @@ void fill(char *out, size_t size, const char *fmt, const Pal &m) {
     const char *in = *c == '#' ? m.name : *c == '@' ? m.figs[0] : *c == '&' ? m.figs[1] : nullptr;
     if (*c == '%') { n += snprintf(out + n, size - n, "%d", m.seen); continue; }
     if (!in) { out[n++] = *c; continue; }
-    if (strchr("AEIOUYH", in[0]) && n >= 3 && out[n - 1] == ' ' && out[n - 2] == 'e' && (out[n - 3] == 'd' || out[n - 3] == 'u')) { out[n - 2] = '\''; n--; }
+    if (!lang && strchr("AEIOUYH", in[0]) && n >= 3 && out[n - 1] == ' ' && out[n - 2] == 'e' && (out[n - 3] == 'd' || out[n - 3] == 'u')) { out[n - 2] = '\''; n--; }
     n += strlcpy(out + n, in, size - n);
   }
   out[min(n, size - 1)] = 0;
@@ -180,7 +180,7 @@ void palSay() {
   if (a) { f[c++] = m.host ? "# m'a parlé de @." : "J'ai vu @, chez #."; f[c++] = "@, c'est la famille de #."; }
   if (a && b) f[c++] = m.host ? "# vit avec @ et &." : "Chez #, il y a @ et &.";
   if (b) f[c++] = m.host ? "Il paraît que & gâte bien #." : "& m'a dit bonjour, chez #.";
-  fill(line, sizeof(line), !m.told && !m.host ? decor[random(2)] : f[random(c)], m);
+  fill(line, sizeof(line), tx(!m.told && !m.host ? decor[random(2)] : f[random(c)]), m);
   if (m.told < 250) m.told++;
   pet.say(line, 3.4f);
 }
@@ -197,14 +197,13 @@ bool goVisit(const Peer &q) {
   if (!pet.has(I_CRATE) || !calm() || asking.until) return false;
   memcpy(asking.mac, q.mac, 6); strlcpy(asking.name, q.name, 13); asking.until = (millis() + 3000) | 1;
   nowSend(N_ASK, q.mac);
-  snprintf(line, sizeof(line), "Je vais voir %s ?", q.name); pet.say(line, 2);
+  snprintf(line, sizeof(line), tx("Je vais voir %s ?"), q.name); pet.say(line, 2);
   return true;
 }
 void tripsTap(int x, int y) {
   int i = (y - 50) / 22, row = 0;
-  menu = M_NONE;
-  if (x < 36 || x > 284 || y < 50) return;
-  for (const Peer &q : peers) if (alive(q) && row++ == i) { goVisit(q); return; }
+  if (menuFootTap(x, y, false) || x < 36 || x > 284 || y < 50 || y >= 138) return;
+  for (const Peer &q : peers) if (alive(q) && row++ == i) { menu = M_NONE; goVisit(q); return; }
 }
 void updateFriends(uint32_t now) {
   static wifi_mode_t mode = WIFI_MODE_NULL;
@@ -265,11 +264,11 @@ void updateFriends(uint32_t now) {
     } else if (asking.until && !memcmp(gotMac, asking.mac, 6)) {
       asking.until = 0;
       if (kind == N_YES && calm()) { meet(); trip.room = got.room; trip.back = 6.6f + STAY; pet.wantVisit = V_TRIP; }
-      else { snprintf(line, sizeof(line), "%s est occupé. Plus tard !", asking.name); pet.say(line, 2.6f); }
+      else { snprintf(line, sizeof(line), tx("%s est occupé. Plus tard !"), asking.name); pet.say(line, 2.6f); }
     }
     gotKind = N_IDLE;
   }
-  if (asking.until && (int32_t)(now - asking.until) >= 0) { asking.until = 0; snprintf(line, sizeof(line), "%s ne répond pas. Plus tard !", asking.name); pet.say(line, 2.6f); }
+  if (asking.until && (int32_t)(now - asking.until) >= 0) { asking.until = 0; snprintf(line, sizeof(line), tx("%s ne répond pas. Plus tard !"), asking.name); pet.say(line, 2.6f); }
   int near = nearCount();
   if (!near || !pet.has(I_CRATE)) { nextFriend = 0; return; }
   if (!nextFriend) nextFriend = (now + random(60000, 180000)) | 1;
@@ -286,7 +285,9 @@ void updateFriends(uint32_t now) {
 uint32_t blePass = 0;
 bool bleUp = false;
 volatile bool bleGot = false;
-char bleSsid[33] = "", blePwd[64] = "";
+#define BLE_CONF "494c554e-0004-4c61-626f-000000000001"
+volatile bool bleSet = false;
+char bleSsid[33] = "", blePwd[64] = "", bleConf[40] = "";
 NimBLECharacteristic *bleState = nullptr;
 struct BleWifi : NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic *c) override {
@@ -298,6 +299,21 @@ struct BleWifi : NimBLECharacteristicCallbacks {
     bleGot = true;
   }
 } bleWifi;
+struct BleConf : NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic *c) override {
+    std::string v = c->getValue();
+    if (v.empty() || v.size() >= sizeof(bleConf) || bleSet) return;
+    strlcpy(bleConf, v.c_str(), sizeof(bleConf));
+    bleSet = true;
+  }
+} bleConfig;
+void bleApply() {
+  for (char *line = strtok(bleConf, "\n"); line; line = strtok(nullptr, "\n")) {
+    if (!strncmp(line, "n=", 2) && line[2]) { strlcpy(myName, line + 2, sizeof(myName)); prefs.putString("name", myName); }
+    else if (!strncmp(line, "l=", 2)) { lang = line[2] == '1'; prefs.putUChar("lang", lang); }
+  }
+  bleSet = false;
+}
 void bleStart() {
   blePass = 100000 + esp_random() % 900000;
   NimBLEDevice::init("Ilun");
@@ -306,6 +322,7 @@ void bleStart() {
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
   NimBLEService *svc = NimBLEDevice::createServer()->createService(BLE_SERVICE);
   svc->createCharacteristic(BLE_WIFI, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN)->setCallbacks(&bleWifi);
+  svc->createCharacteristic(BLE_CONF, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN)->setCallbacks(&bleConfig);
   bleState = svc->createCharacteristic(BLE_STATE, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   bleState->setValue("ready");
   svc->start();
@@ -317,9 +334,10 @@ void bleStart() {
 void bleStop() { NimBLEDevice::deinit(true); bleState = nullptr; bleUp = false; blePass = 0; }
 void updateBle() {
   if (wifiState == WF_SETUP && !bleUp) bleStart();
+  if (bleSet) bleApply();
   if (bleUp && bleGot) {
     bleGot = false;
-    prefs.putString("ssid", bleSsid); prefs.putString("pass", blePwd);
+    netKeep(bleSsid, blePwd);
     memset(blePwd, 0, sizeof(blePwd));
     bleState->setValue("received"); bleState->notify();
     wifiSaved = true; wifiT = millis();

@@ -17,6 +17,7 @@
 #include "logo.h"
 #include "akazias.h"
 #include "objects.h"
+#include "i18n.h"
 #include "pet.h"
 #include "sprites_z.h"
 
@@ -234,7 +235,6 @@ inline uint16_t wxTint(uint16_t c) { return c; }
 const float STAY = 180;
 bool isTrip() { return visit.kind == V_TRIP || visit.kind == V_FRIEND; }
 bool guestReady() { return visit.kind == V_FRIEND && trip.on && visit.t >= 6.4f && visit.t < trip.leave - 0.5f; }
-char myName[13] = "Ilun";
 float bolt = 0, boltX = 160;
 const Anim &ianAnim(Act a, int &row) {
   switch (a) {
@@ -498,7 +498,7 @@ void updateVisit(float dt) {
       else if (t < back + 1) trip.crate = 380 + (park - 380) * (t - back);
       else if (t < back + 1.9f) trip.crate = park;
       else trip.crate = park + (380 - park) * min(1.0f, (t - back - 1.9f) / 1.3f);
-      if (at(0.2f)) { catDo(A_HAPPY); snprintf(trip.line, sizeof(trip.line), "En route chez %s !", trip.peer); pet.say(trip.line, 1.5f); }
+      if (at(0.2f)) { catDo(A_HAPPY); snprintf(trip.line, sizeof(trip.line), tx("En route chez %s !"), trip.peer); pet.say(trip.line, 1.5f); }
       if (at(back + 1.4f)) catDo(A_HAPPY);
       if (at(back + 3.2f)) {
         trip.done = 1;
@@ -511,7 +511,7 @@ void updateVisit(float dt) {
         else if (trip.memo & (1 << T_PLAY)) { pet.earn(3); pet.say("On a joué à la balle !", 2.8f); }
         else if (trip.memo & (1 << T_SNACK)) pet.say("J'ai bien mangé là-bas !", 2.8f);
         else if (trip.memo & (1 << T_PET)) pet.say("On m'a fait des caresses !", 2.8f);
-        else { snprintf(trip.line, sizeof(trip.line), "Je reviens de chez %s !", trip.peer); pet.say(trip.line, 2.8f); }
+        else { snprintf(trip.line, sizeof(trip.line), tx("Je reviens de chez %s !"), trip.peer); pet.say(trip.line, 2.8f); }
       }
       break;
     }
@@ -539,7 +539,7 @@ void updateVisit(float dt) {
         trip.act = GUEST[k % 5];
         if (visit.prev < 9 || (int)((visit.prev - 9) / 5) != k) catDo(HOST[k % 5]);
       }
-      if (at(5)) { catDo(A_ATTENTION); snprintf(trip.line, sizeof(trip.line), "Oh ! %s !", trip.peer); pet.say(trip.line, 2.4f); }
+      if (at(5)) { catDo(A_ATTENTION); snprintf(trip.line, sizeof(trip.line), tx("Oh ! %s !"), trip.peer); pet.say(trip.line, 2.4f); }
       if (at(7)) { trip.text = PICK("Coucou !", "Je passais par là !", "Salut, toi !"); trip.textT = 2.6f; catDo(A_HAPPY); }
       if (at(20)) { trip.text = PICK("C'est joli chez toi.", "On est bien, ici.", "Tu as de la chance !"); trip.textT = 2.8f; }
       if (at(leave - 1.5f)) { trip.text = PICK("À bientôt !", "Je rentre. Merci !", "Viens me voir aussi !"); trip.textT = 2.6f; catDo(A_ATTENTION); }
@@ -665,7 +665,7 @@ void updateCouch(float dt) {
 uint8_t setLum = 5;
 bool setClock = true;
 const uint8_t LUM[6] = {0, 28, 64, 110, 176, 255};
-void loadSettings() { setLum = constrain(prefs.getUChar("lum", 5), 1, 5); setClock = prefs.getBool("clock", true); }
+void loadSettings() { setLum = constrain(prefs.getUChar("lum", 5), 1, 5); setClock = prefs.getBool("clock", true); lang = prefs.getUChar("lang", 0) ? 1 : 0; }
 void setBright(int v) { setLum = constrain(v, 1, 5); prefs.putUChar("lum", setLum); }
 
 enum WifiState : uint8_t { WF_OFF, WF_JOIN, WF_ON, WF_SETUP } wifiState = WF_OFF;
@@ -688,20 +688,60 @@ void otaStart() {
   ArduinoOTA.onStart([]() {
     save();
     tft.fillRect(40, 90, 240, 60, TFT_BLACK); tft.drawRect(40, 90, 240, 60, TFT_WHITE);
-    tft.setTextColor(TFT_WHITE); tft.drawCentreString("Mise a jour...", 160, 106, 1); tft.drawCentreString("Ne debranchez pas Ilun.", 160, 124, 1);
+    tft.setTextColor(TFT_WHITE); tft.drawCentreString(lang ? "Updating..." : "Mise a jour...", 160, 106, 1); tft.drawCentreString(lang ? "Do not unplug." : "Ne debranchez pas.", 160, 124, 1);
   });
   ArduinoOTA.onProgress([](unsigned done, unsigned all) { tft.fillRect(60, 140, 200 * done / all, 4, TFT_WHITE); });
   ArduinoOTA.begin();
 }
 
-void wifiJoin() {
+const int NET_N = 4;
+struct Net { char ssid[33], pass[64]; } nets[NET_N] = {};
+uint32_t netT = 0;
+bool netScan = false, netsRead = false;
+int netCount() { int n = 0; for (const Net &e : nets) n += e.ssid[0] != 0; return n; }
+void netsSave() { prefs.putBytes("nets", nets, sizeof(nets)); }
+void netsLoad() {
+  if (netsRead) return;
+  netsRead = true;
+  if (prefs.getBytesLength("nets") == sizeof(nets)) { prefs.getBytes("nets", nets, sizeof(nets)); return; }
   String ssid = prefs.getString("ssid", ""), pass = prefs.getString("pass", "");
-  strlcpy(wifiSsid, ssid.c_str(), sizeof(wifiSsid));
-  if (!ssid.length()) { WiFi.mode(WIFI_OFF); wifiState = WF_OFF; return; }
+  if (!ssid.length()) return;
+  strlcpy(nets[0].ssid, ssid.c_str(), sizeof(nets[0].ssid)); strlcpy(nets[0].pass, pass.c_str(), sizeof(nets[0].pass));
+  netsSave();
+}
+void netKeep(const char *ssid, const char *pass) {
+  int at = NET_N - 1;
+  netsLoad();
+  for (int i = 0; i < NET_N; i++) if (!strcmp(nets[i].ssid, ssid)) { at = i; break; }
+  memmove(nets + 1, nets, sizeof(Net) * at);
+  strlcpy(nets[0].ssid, ssid, sizeof(nets[0].ssid)); strlcpy(nets[0].pass, pass, sizeof(nets[0].pass));
+  netsSave();
+}
+void netForget(int i) {
+  if (i < 0 || i >= NET_N) return;
+  memmove(nets + i, nets + i + 1, sizeof(Net) * (NET_N - 1 - i));
+  nets[NET_N - 1] = {};
+  netsSave();
+}
+void netBegin(int i) { strlcpy(wifiSsid, nets[i].ssid, sizeof(wifiSsid)); WiFi.begin(nets[i].ssid, nets[i].pass); netT = millis(); netScan = false; }
+void netSeek() { WiFi.scanNetworks(true); netScan = true; netT = millis(); }
+void netChoose() {
+  if (netScan) {
+    int n = WiFi.scanComplete(), best = -1, level = -999;
+    if (n < 0) { if (millis() - netT > 9000) netBegin(0); return; }
+    for (int k = 0; k < n; k++) for (int i = 0; i < NET_N; i++) if (nets[i].ssid[0] && WiFi.SSID(k) == nets[i].ssid && WiFi.RSSI(k) > level) { best = i; level = WiFi.RSSI(k); }
+    WiFi.scanDelete();
+    netBegin(best < 0 ? 0 : best);
+  } else if (netCount() > 1 && millis() - netT > 25000) { WiFi.disconnect(); netSeek(); }
+}
+void wifiJoin() {
+  netsLoad();
+  strlcpy(wifiSsid, nets[0].ssid, sizeof(wifiSsid));
+  if (!netCount()) { WiFi.mode(WIFI_OFF); wifiState = WF_OFF; return; }
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("ilun");
   WiFi.setAutoReconnect(true);
-  WiFi.begin(ssid.c_str(), pass.c_str());
+  if (netCount() > 1) netSeek(); else netBegin(0);
   wifiState = WF_JOIN; wifiUp = false;
 }
 String htmlSafe(const String &v) { String o = v; o.replace("&", "&amp;"); o.replace("<", "&lt;"); o.replace("\"", "&quot;"); return o; }
@@ -729,7 +769,7 @@ void wifiSetup() {
     String ssid = wifiWeb.arg("o"); ssid.trim();
     if (!ssid.length()) ssid = wifiWeb.arg("s");
     if (!ssid.length() || ssid.length() > 32) { wifiWeb.send(400, "text/plain", "Nom de reseau manquant."); return; }
-    prefs.putString("ssid", ssid); prefs.putString("pass", wifiWeb.arg("p"));
+    netKeep(ssid.c_str(), wifiWeb.arg("p").c_str());
     wifiWeb.send(200, "text/html", F("<meta charset=utf-8><body style='font:17px system-ui;background:#1c1a26;color:#efeaff;padding:2em'>C'est noté. Regardez l'écran d'Ilun."));
     wifiSaved = true; wifiT = millis();
   });
@@ -748,7 +788,8 @@ void updateWifi() {
   bool on = WiFi.status() == WL_CONNECTED;
   if (on && !wifiUp) { configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org"); otaStart(); linkUdp.stop(); linkUdp.begin(LINK_PORT); wifiWeb.begin(); }
   wifiUp = on; wifiState = on ? WF_ON : WF_JOIN;
-  if (!on) return;
+  if (!on) { netChoose(); return; }
+  netScan = false;
   ArduinoOTA.handle(); wifiWeb.handleClient();
   for (int len; (len = linkUdp.parsePacket()) > 0;) {
     char line[24];
@@ -821,14 +862,21 @@ void updateRooms(float dt) {
   }
 }
 bool itemOpen(uint8_t i) { return i == I_CRATE ? owns(1) && owns(2) : i == I_FLAP ? roomCount() >= ROOMS_READY : true; }
+bool menuFootTap(int x, int y, bool back) {
+  if (y < 178 || y >= 204) return false;
+  if (back && x >= 30 && x < 118) { menu = M_INFO; return true; }
+  if (x >= 202 && x < 292) { menu = M_NONE; return true; }
+  return false;
+}
 void shopTap(int x, int y) {
   Saved &s = pet.s;
+  if (menuFootTap(x, y, true)) return;
   if (x >= 36 && x <= 284 && y >= 44 && y < 62) { shopPage = x >= 160; return; }
   int i = (y - 64) / 19;
-  menu = M_NONE;
-  if (x < 36 || x > 284 || y < 64 || i < 0) return;
+  if (x < 36 || x > 284 || y < 64 || y >= 178 || i < 0) return;
   if (shopPage) {
     if (i >= ITEM_COUNT || pet.has(i) || !itemOpen(i) || s.embers < ITEM_PRICE[i]) return;
+    menu = M_NONE;
     s.embers -= ITEM_PRICE[i]; s.items |= 1 << i; pet.dirty = true;
     if (i == I_FLAP) roomT = 8;
     keepMemo(K_ITEM, i);
@@ -837,6 +885,7 @@ void shopTap(int x, int y) {
   }
   i++;
   if (i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
+  menu = M_NONE;
   s.embers -= ROOM_PRICE[i]; s.rooms |= 1 << i; pet.dirty = true; keepMemo(K_ROOM, i);
   pet.go(A_HAPPY, 2.4f, "Une nouvelle pièce !"); goRoom(i);
 }
@@ -913,13 +962,14 @@ bool bugTap(int x, int y) {
   }
   pet.earn(rare ? (fresh ? 200 : 20) : fresh ? 25 : 3);
   addFx('h', bug.x, bugY() + 10, 1.2f);
-  snprintf(line, sizeof(line), rare ? "Incroyable ! %s !" : fresh ? "Nouveau : %s !" : "%s ! Bien vu !", BUGS[bug.k].name);
+  snprintf(line, sizeof(line), rare ? tx("Incroyable ! %s !") : fresh ? tx("Nouveau : %s !") : tx("%s ! Bien vu !"), tx(BUGS[bug.k].name));
   pet.go(A_HAPPY, rare ? 3.2f : 2.6f, line);
   bug.on = false;
   return true;
 }
-void zooTap(int x) {
-  if (x < 110) zooPage = (zooPage + 3) % 4; else if (x >= 210) zooPage = (zooPage + 1) % 4; else menu = M_NONE;
+void zooTap(int x, int y) {
+  if (menuFootTap(x, y, false) || y >= 178) return;
+  if (x < 110) zooPage = (zooPage + 3) % 4; else if (x >= 210) zooPage = (zooPage + 1) % 4;
 }
 
 struct { float x = 236, t = 6, textT = 0; int8_t dir = -1; uint8_t mode = 0; const char *text = ""; } andre;
@@ -991,8 +1041,10 @@ void sprite(const Obj &o, int cx, int cy, int k = 2, bool flip = false) {
 
 int glyphs(const char *s, uint8_t *out, int cap) {
   int n = 0;
+  s = tx(s);
   for (const uint8_t *p = (const uint8_t *)s; *p && n < cap; p++) {
     if (*p < 0x80) { out[n++] = *p; continue; }
+    if (*p == 0xC2 && p[1] == 0xB0) { out[n++] = 0x04; p++; continue; }
     if (*p == 0xC3 && p[1]) {
       static const uint8_t from[] = {0xA9, 0xA8, 0xAA, 0xAB, 0xA0, 0xA2, 0xA7, 0xAE, 0xAF, 0xB4, 0xB9, 0xBB, 0x89, 0x80, 0x82, 0x87, 0x88, 0x8A, 0x8B, 0x8E, 0x8F, 0x94, 0x99, 0x9B, 0xA3, 0x83};
       static const uint8_t to[] = {0x82, 0x8A, 0x88, 0x89, 0x85, 0x83, 0x87, 0x8C, 0x8B, 0x93, 0x97, 0x96, 0x90, 'A', 'A', 0x80, 'E', 'E', 'E', 'I', 'I', 'O', 'U', 'U', 0x01, 'A'};
@@ -1019,7 +1071,7 @@ int textWidth(const char *s, int size = 1) { uint8_t g[64]; return glyphs(s, g, 
 void text(const char *s, int x, int y, uint16_t color, int align = 0, int size = 1) {
   uint8_t g[64];
   int n = glyphs(s, g, 64);
-  if (align) x -= n * 3 * size;
+  if (align) x -= n * (align == 2 ? 6 : 3) * size;
   if (y - yo >= BAND || y - yo + 8 * size <= 0) return;
   for (int k = 0; k < n; k++) {
     if (g[k] == 0x03) icon(ICONS[2], x + k * 6 * size, y, color);
@@ -1029,6 +1081,7 @@ void text(const char *s, int x, int y, uint16_t color, int align = 0, int size =
       for (int c : {1, 4}) band.fillRect(gx + c * size, gy, size, size, color);
       for (int c : {0, 2, 3}) band.fillRect(gx + c * size, gy + size, size, size, color);
     }
+    else if (g[k] == 0x04) { int gx = x + k * 6 * size, gy = y - yo; band.fillRect(gx + size, gy, size, size, color); band.fillRect(gx, gy + size, size, size, color); band.fillRect(gx + 2 * size, gy + size, size, size, color); band.fillRect(gx + size, gy + 2 * size, size, size, color); }
     else band.drawChar(x + k * 6 * size, y - yo, g[k], color, color, size);
   }
 }
@@ -1046,6 +1099,10 @@ void drawPose(const uint8_t *z, const uint16_t *pal, int cx, int cell, bool flip
       i += n;
     }
   }
+}
+void menuFoot(bool back) {
+  if (back) { box(36, 182, 74, 16, BTN, EDGE); text("Retour", 73, 186, PAPER, 1); }
+  box(210, 182, 74, 16, BTN, EDGE); text("Fermer", 247, 186, PAPER, 1);
 }
 void bubbleAt(const char *s, int cx, int by) {
   int w = textWidth(s) + 12, bx = constrain(cx - w / 2, 4, 316 - w);
@@ -1198,8 +1255,8 @@ void drawScene(uint32_t now) {
     for (const auto &b : game.shots) if (b.on) sprite(OBJ_BALL, b.x, b.y, 2);
     box(52, 16, 216, 34, INK, EDGE);
     char line[40];
-    if (game.type == G_BREATHE) { snprintf(line, sizeof(line), "%s", GAME_NAMES[game.type]); int w = 40 + 160 * game.k; rect(58, 50, 204, 8, BTN); rect(160 - w / 2, 52, w, 4, LILAC); }
-    else snprintf(line, sizeof(line), "%s   %d", GAME_NAMES[game.type], game.score);
+    if (game.type == G_BREATHE) { snprintf(line, sizeof(line), "%s", tx(GAME_NAMES[game.type])); int w = 40 + 160 * game.k; rect(58, 50, 204, 8, BTN); rect(160 - w / 2, 52, w, 4, LILAC); }
+    else snprintf(line, sizeof(line), "%s   %d", tx(GAME_NAMES[game.type]), game.score);
     text(line, 160, 22, YELLOW, 1);
     if (game.type != G_SIMON) rect(60, 34, 200 * game.t / game.dur, 2, YELLOW);
     if (game.label) text(game.label, 160, 38, PAPER, 1);
@@ -1220,7 +1277,7 @@ void drawScene(uint32_t now) {
         if (trip.sp == T_PLAY) sprite(OBJ_BALL, trip.x + 24 + (cx - 48 - trip.x) * a, FLOOR - 24 - sinf(k * PI) * 56, 2);
       }
     }
-    if (trip.away) { char l[44]; snprintf(l, sizeof(l), "%s est chez %s", myName, trip.peer); box(60, 96, 200, 30, INK, LILAC); text(l, 160, 107, PAPER, 1); }
+    if (trip.away) { char l[44]; snprintf(l, sizeof(l), tx("%s est chez %s"), myName, trip.peer); box(60, 96, 200, 30, INK, LILAC); text(l, 160, 107, PAPER, 1); }
     if (ian.on) {
       int row;
       const Anim &an = ianAnim(ian.act, row);
@@ -1330,12 +1387,13 @@ void drawScene(uint32_t now) {
   }
   if (menu == M_INFO) {
     box(30, 24, 260, 176, INK, LILAC);
-    text("Ilun", 160, 34, YELLOW, 1);
+    text(myName, 160, 34, YELLOW, 1);
+    box(266, 28, 20, 16, BTN, EDGE); text("x", 276, 32, PAPER, 1);
     char line[56];
-    if (s.life > 1) snprintf(line, sizeof(line), "%s, %.1f j d'éveil, vie %u", STAGE_NAMES[stage], s.age / 86400, s.life);
-    else snprintf(line, sizeof(line), "%s, %.1f jour(s) d'éveil", STAGE_NAMES[stage], s.age / 86400);
+    if (s.life > 1) snprintf(line, sizeof(line), tx("%s, %.1f j d'éveil, vie %u"), tx(STAGE_NAMES[stage]), s.age / 86400, s.life);
+    else snprintf(line, sizeof(line), tx("%s, %.1f jour(s) d'éveil"), tx(STAGE_NAMES[stage]), s.age / 86400);
     text(line, 44, 54, PAPER);
-    if (s.sick) { snprintf(line, sizeof(line), "Un %s : une tisane ?", SICK_NAMES[s.sick]); text(line, 44, 67, GREEN); }
+    if (s.sick) { snprintf(line, sizeof(line), tx("Un %s : une tisane ?"), tx(SICK_NAMES[s.sick])); text(line, 44, 67, GREEN); }
     else text("En pleine forme", 44, 67, MUTED);
     text("Caractère :", 44, 84, MUTED);
     const char *words[6];
@@ -1348,7 +1406,7 @@ void drawScene(uint32_t now) {
     box(92, 178, 66, 18, BTN, EDGE); text("Réglages", 125, 183, PAPER, 1);
     box(162, 178, 56, 18, BTN, LILAC); text("Album", 190, 183, LILAC, 1);
     box(222, 178, 62, 18, BTN, YELLOW); text("Boutique", 253, 183, YELLOW, 1);
-    if (weather() >= 0) { static const char *const WXN[6] = {"ciel dégagé", "nuages", "brouillard", "pluie", "neige", "orage"}; if (testWx < 0) snprintf(line, sizeof(line), "Dehors : %s, %d°", WXN[weather()], wxTemp); else snprintf(line, sizeof(line), "Dehors : %s", WXN[weather()]); text(line, 276, 67, BLUE, 2); }
+    if (weather() >= 0) { static const char *const WXN[6] = {"ciel dégagé", "nuages", "brouillard", "pluie", "neige", "orage"}; if (testWx < 0) snprintf(line, sizeof(line), tx("Dehors : %s, %d°"), tx(WXN[weather()]), wxTemp); else snprintf(line, sizeof(line), tx("Dehors : %s"), tx(WXN[weather()])); text(line, 276, 67, BLUE, 2); }
 #else
     box(38, 178, 60, 18, BTN, wifiState == WF_ON ? GREEN : EDGE); text("Wi-Fi", 68, 183, wifiState == WF_ON ? GREEN : PAPER, 1);
     box(104, 178, 86, 18, BTN, EDGE); text("Réglages", 147, 183, PAPER, 1);
@@ -1362,20 +1420,27 @@ void drawScene(uint32_t now) {
     if (wifiState == WF_SETUP) {
       text("1. Sur votre téléphone, rejoignez", 44, 56, PAPER); text("le réseau Wi-Fi :", 58, 69, PAPER);
       text("Ilun", 170, 69, YELLOW);
-      snprintf(line, sizeof(line), "mot de passe : %s", wifiKey); text(line, 58, 84, YELLOW);
+      snprintf(line, sizeof(line), tx("mot de passe : %s"), wifiKey); text(line, 58, 84, YELLOW);
       text("2. La page de réglage s'ouvre", 44, 104, PAPER); text("(sinon, ouvrez 192.168.4.1)", 58, 117, MUTED);
       text("3. Choisissez le Wi-Fi de la maison", 44, 137, PAPER);
 #ifdef ILUN_LAB
-      if (blePass) { snprintf(line, sizeof(line), "Ou par l'application, code : %06lu", (unsigned long)blePass); text(line, 44, 154, GREEN); }
+      if (blePass) { snprintf(line, sizeof(line), tx("Ou par l'application, code : %06lu"), (unsigned long)blePass); text(line, 44, 154, GREEN); }
 #endif
       box(104, 170, 112, 20, BTN, EDGE); text("Annuler", 160, 176, PAPER, 1);
     } else {
       if (wifiState == WF_OFF) text("Pas encore réglé.", 44, 58, PAPER);
-      else { snprintf(line, sizeof(line), wifiState == WF_ON ? "Relié à %.24s" : "Recherche de %.24s", wifiSsid); text(line, 44, 58, wifiState == WF_ON ? GREEN : PAPER); }
-      if (wifiState == WF_ON) { snprintf(line, sizeof(line), "Adresse : %s", WiFi.localIP().toString().c_str()); text(line, 44, 73, MUTED); }
-      text("Avec le Wi-Fi, Ilun suit Claude", 44, 98, MUTED); text("sans câble vers l'ordinateur.", 44, 111, MUTED);
-      box(84, 146, 152, 22, BTN, YELLOW); text(wifiState == WF_OFF ? "Régler le Wi-Fi" : "Changer de réseau", 160, 153, YELLOW, 1);
-      text("(touchez ailleurs pour fermer)", 160, 184, EDGE, 1);
+      else { snprintf(line, sizeof(line), wifiState == WF_ON ? tx("Relié à %.24s") : tx("Recherche de %.24s"), wifiSsid); text(line, 44, 58, wifiState == WF_ON ? GREEN : PAPER); }
+#ifdef ILUN_LAB
+      if (wifiState == WF_ON) {
+        snprintf(line, sizeof(line), tx("Réglages : %s"), WiFi.localIP().toString().c_str()); text(line, 44, 76, PAPER);
+        snprintf(line, sizeof(line), tx("Code de la page : %s"), webCode); text(line, 44, 90, YELLOW);
+      }
+#else
+      if (wifiState == WF_ON) { snprintf(line, sizeof(line), tx("Adresse : %s"), WiFi.localIP().toString().c_str()); text(line, 44, 76, MUTED); }
+#endif
+      text("Avec le Wi-Fi, Ilun suit Claude", 44, 112, MUTED); text("sans câble vers l'ordinateur.", 44, 125, MUTED);
+      box(84, 148, 152, 22, BTN, YELLOW); text(wifiState == WF_OFF ? "Régler le Wi-Fi" : "Ajouter un réseau", 160, 155, YELLOW, 1);
+      menuFoot(true);
     }
   }
   if (menu == M_SET) {
@@ -1397,7 +1462,8 @@ void drawScene(uint32_t now) {
     text(sdOk ? "Lueur au dos  (carte SD : oui)" : "Lueur au dos", 44, 168, PAPER);
     box(232, 162, 44, 18, BTN, setGlow ? GREEN : EDGE); text(setGlow ? "oui" : "non", 254, 167, setGlow ? GREEN : MUTED, 1);
 #endif
-    text("(touchez ailleurs pour fermer)", 160, 186, EDGE, 1);
+    box(36, 28, 64, 15, BTN, EDGE); text("Français", 68, 32, PAPER, 1);
+    menuFoot(true);
   }
 #ifdef ILUN_LAB
   if (menu == M_TRIPS) {
@@ -1410,7 +1476,7 @@ void drawScene(uint32_t now) {
     text("Amis rencontrés", 44, 142, LILAC);
     for (const auto &f : friends) if (f[0] && strlen(l) + strlen(f) + 3 < sizeof(l)) { if (l[0]) strcat(l, ", "); strcat(l, f); }
     text(l[0] ? l : "personne encore", 44, 156, l[0] ? PAPER : MUTED);
-    text("(touchez un copain, ou ailleurs pour fermer)", 160, 186, EDGE, 1);
+    menuFoot(false);
   }
 #endif
   if (menu == M_ZOO) {
@@ -1430,8 +1496,8 @@ void drawScene(uint32_t now) {
       if (has) { rect(x + 3, y + 2, 18, 19, rgb(184, 212, 232)); drawBugAt(k, x + 5, y + 4, 2, false); text(BUGS[k].name, x + 26, y + 8, PAPER); }
       else text("???", x + 9, y + 8, MUTED);
     }
-    snprintf(n, sizeof(n), "%d/%d - < > ou centre pour fermer", got, BUG_COUNT);
-    text(n, 160, 186, EDGE, 1);
+    snprintf(n, sizeof(n), "%d/%d", got, BUG_COUNT);
+    text(n, 44, 186, MUTED); menuFoot(false);
   }
   if (menu == M_SHOP) {
     box(30, 24, 260, 176, INK, LILAC);
@@ -1447,10 +1513,10 @@ void drawScene(uint32_t now) {
       bool ok = open && !has && s.embers >= price;
       box(36, y, 248, 17, ok ? BTN : INK, ok ? YELLOW : BTN);
       text(shopPage ? ITEM_NAMES[i] : ROOM_NAMES[r], 44, y + 5, has || ok ? PAPER : MUTED);
-      if (has) snprintf(n, sizeof(n), shopPage ? "acquis" : "acquise"); else if (open) snprintf(n, sizeof(n), "%u", price); else snprintf(n, sizeof(n), "%s", shopPage ? ITEM_LOCK[i] : "bientôt");
+      if (has) snprintf(n, sizeof(n), shopPage ? tx("acquis") : tx("acquise")); else if (open) snprintf(n, sizeof(n), "%u", price); else snprintf(n, sizeof(n), "%s", shopPage ? tx(ITEM_LOCK[i]) : tx("bientôt"));
       text(n, 276 - textWidth(n), y + 5, has ? GREEN : ok ? YELLOW : MUTED);
     }
-    text("(touchez une ligne, ou ailleurs)", 160, 186, EDGE, 1);
+    menuFoot(true);
   }
   if (canRoam() && roomCount() > 1) {
     box(2, 86, 14, 26, BTN, EDGE); text("<", 9, 95, PAPER, 1);
@@ -1496,23 +1562,27 @@ void tripTap(int x, int y) {
 #endif
 }
 
+bool infoShut(int x, int y) { return (x >= 254 && y < 52) || x < 30 || x >= 290 || y < 24 || y >= 204; }
+
 void tap(int x, int y) {
 #ifdef ILUN_LAB
   if (swallow) { swallow = 0; return; }
   if (menu == M_ALBUM) return albumTap(x, y);
 #endif
   if (isTrip()) return tripTap(x, y);
-  if (menu == M_ZOO) return zooTap(x);
+  if (menu == M_ZOO) return zooTap(x, y);
 #ifdef ILUN_LAB
   if (menu == M_TRIPS) return tripsTap(x, y);
 #endif
 #ifdef ILUN_LAB
-  if (menu == M_INFO) { menu = y >= 174 && y < 200 && x >= 32 && x < 288 ? (x >= 220 ? M_SHOP : x >= 160 ? M_ALBUM : x >= 90 ? M_SET : M_WIFI) : M_NONE; return; }
+  if (menu == M_INFO) { if (y >= 174 && y < 204 && x >= 32 && x < 288) menu = x >= 220 ? M_SHOP : x >= 160 ? M_ALBUM : x >= 90 ? M_SET : M_WIFI; else if (infoShut(x, y)) menu = M_NONE; return; }
 #else
-  if (menu == M_INFO) { menu = y >= 174 && y < 200 ? (x >= 193 && x < 288 ? M_SHOP : x >= 101 && x < 193 ? M_SET : x >= 34 && x < 101 ? M_WIFI : M_NONE) : M_NONE; return; }
+  if (menu == M_INFO) { if (y >= 174 && y < 204 && x >= 34 && x < 288) menu = x >= 193 ? M_SHOP : x >= 101 ? M_SET : M_WIFI; else if (infoShut(x, y)) menu = M_NONE; return; }
 #endif
   if (menu == M_SET) {
-    if (y >= 62 && y < 100 && x >= 40 && x < 100) setBright(setLum - 1);
+    if (menuFootTap(x, y, true)) return;
+    if (y >= 24 && y < 46 && x >= 30 && x < 108) { lang = !lang; prefs.putUChar("lang", lang); }
+    else if (y >= 62 && y < 100 && x >= 40 && x < 100) setBright(setLum - 1);
     else if (y >= 62 && y < 100 && x >= 220 && x < 280) setBright(setLum + 1);
     else if (y >= 62 && y < 100 && x >= 100 && x < 220) setBright(1 + (x - 104) / 23);
 #ifdef ILUN_LAB
@@ -1526,12 +1596,12 @@ void tap(int x, int y) {
 #else
     else if (y >= 140 && y < 146 && x >= 40 && x < 280) { setClock = !setClock; prefs.putBool("clock", setClock); }
 #endif
-    else menu = M_NONE;
     return;
   }
   if (menu == M_WIFI) {
     if (wifiState == WF_SETUP) { if (x >= 96 && x < 224 && y >= 164 && y < 196) { wifiStopSetup(); menu = M_NONE; } return; }
-    if (x >= 80 && x < 240 && y >= 140 && y < 174) wifiSetup(); else menu = M_NONE;
+    if (menuFootTap(x, y, true)) return;
+    if (x >= 80 && x < 240 && y >= 142 && y < 176) wifiSetup();
     return;
   }
   if (menu == M_SHOP) return shopTap(x, y);
