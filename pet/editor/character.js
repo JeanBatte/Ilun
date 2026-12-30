@@ -6,6 +6,7 @@ const Character = (() => {
     figs: [{ name: "Marine", glasses: false, hair: "#462c26", skin: "#f6d0b2", top: "#beb0ea", legs: "#3e5496", shoes: "#faf6ec", eye: "#34283a" },
            { name: "Ondine", glasses: false, hair: "#f8de8c", skin: "#f6d0b2", top: "#26aab8", legs: "#c67048", shoes: "#ff8fb1", eye: "#3468a8" }],
   };
+  const PAL = { name: "Iansã", cat: { species: "cat", fur: "#7c8294", eye: "#60e8d0", wings: true, wing: "#4896ec", horns: true, horn: "#e8eef8", mark: "bolt", markColor: "#ffe066" } };
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
   const W = [255, 255, 255], K = [0, 0, 0];
@@ -71,5 +72,5 @@ const Character = (() => {
     ["iguana", "Iguane", "crête", { fur: "#60aa5a", eye: "#ffc928", wing: "#f0963c" }],
     ["spider", "Araignée", "ailes", { fur: "#3c3246", eye: "#78dcc8", wing: "#e2505a" }],
   ];
-  return { DEFAULT, STAGES, SPECIES, cat, fig, apply };
+  return { DEFAULT, PAL, STAGES, SPECIES, cat, fig, apply };
 })();

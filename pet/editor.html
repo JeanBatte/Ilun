@@ -17,6 +17,8 @@
   h1 { font-size: 20px; margin: 0 0 4px; color: #efeaff; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #a79fc4; margin: 22px 0 8px; border-top: 1px solid #2f2a40; padding-top: 14px; }
   p.hint { margin: 0; color: #8f88ab; font-size: 13px; }
+  p.hint.saved { color: #7be08a; }
+  p.hint.saved.strong { font-weight: 600; font-size: 14px; }
   label.f { display: flex; align-items: center; gap: 8px; margin: 7px 0; flex-wrap: wrap; }
   label.f > span:first-child { width: 86px; color: #b9b2d4; flex: none; }
   button, input[type=text] { font: inherit; background: #3a3450; color: #e8e4f6; border: 1px solid #544c73; border-radius: 6px; padding: 5px 10px; }
@@ -47,8 +49,9 @@
   <p class="hint">Son apparence, ses proches et sa maison. Tout s'enregistre au fur et à mesure.</p>
   <div class="row">
     <button id="rand">Au hasard</button><button id="p-ilun">Modèle Ilun</button><button id="p-iansa">Modèle Iansã</button>
-    <button class="go" id="try">Le voir vivre</button>
+    <button id="try">Le voir vivre</button><button class="go" id="apply">Appliquer</button>
   </div>
+  <p class="hint" id="saved" style="margin-top: 10px">Tout est enregistré.</p>
   <div class="tabs" id="tabs"></div>
   <div id="form"></div>
 </div>
@@ -61,7 +64,10 @@ const cv = document.getElementById("lcd"), g = cv.getContext("2d");
 g.imageSmoothingEnabled = false;
 let me = Companions.find(new URLSearchParams(location.search).get("c"));
 if (!me) { me = Companions.create(); me.character.name = "Nouveau"; Companions.save(me); history.replaceState(null, "", "?c=" + me.id); }
-const persist = () => Companions.save(me);
+const PAL_JSON = JSON.stringify(Character.PAL);
+let pal = me.character.pal || JSON.parse(PAL_JSON), noteT = 0;
+const note = (t, strong) => { const n = document.getElementById("saved"); n.textContent = t; n.className = "hint saved" + (strong ? " strong" : ""); clearTimeout(noteT); noteT = setTimeout(() => { n.textContent = "Tout est enregistré."; n.className = "hint"; }, strong ? 5000 : 1800); };
+const persist = quiet => { if (JSON.stringify(pal) !== PAL_JSON) me.character.pal = pal; else delete me.character.pal; Companions.save(me); if (quiet !== true) note("Modification enregistrée ✓"); };
 let tab = "Personnage", room = 0, moment = "Jour", rooms = Decor.rooms(me.decor);
 let cfg = me.character, stage = "adult", anim = "Repos", sheets = { cat: null, figs: [null, null] }, token = 0;
 
@@ -112,7 +118,14 @@ function build() {
       ...CAT_FIELDS.map(f => field(cfg.cat, f)),
       el("p", { className: "hint", textContent: `Changer d'animal lui donne ses couleurs naturelles, sans ailes ni cornes ; tout se retouche ensuite. L'accent colore : ${info[2]}${info[2] === "ailes" ? "" : ", et les ailes"}.` }));
   }
-  if (tab === "Figurants") cfg.figs.forEach((f, n) => form.append(el("h2", { textContent: n ? "Le petit" : "Le grand" }), ...FIG_FIELDS.map(x => field(f, x))));
+  if (tab === "Figurants") {
+    cfg.figs.forEach((f, n) => form.append(el("h2", { textContent: n ? "Le petit" : "Le grand" }), ...FIG_FIELDS.map(x => field(f, x))));
+    const kind = pal.cat.species || "cat", take = e => { pal.cat.species = e[0]; Object.assign(pal.cat, e[3], e[0] === "cat" ? {} : { wings: false, horns: false }); changed(); };
+    form.append(el("h2", { textContent: "L'autre compagnon" }), field(pal, ["name", "Nom", "text"]),
+      el("label", { className: "f" }, el("span", { textContent: "Animal" }), ...Character.SPECIES.map(e => el("button", { textContent: e[1], className: kind === e[0] ? "on" : "", onclick: () => take(e) }))),
+      ...CAT_FIELDS.map(f => field(pal.cat, f)),
+      el("p", { className: "hint", textContent: "Celui qui passe à la maison, fait la sieste ou la course avec votre compagnon. Il se voit en ouvrant « Le voir vivre »." }));
+  }
   if (tab === "Décors") {
     form.append(el("h2", { textContent: "La maison" }),
       el("div", { className: "row" }, ...Decor.NAMES.map((_, n) => el("button", { textContent: roomName(n), className: room === n ? "on" : "", onclick: () => { room = n; build(); } }))),
@@ -177,10 +190,11 @@ document.getElementById("rand").onclick = () => {
   for (const f of cfg.figs) Object.assign(f, { hair: pick(HAIR), skin: pick(SKIN), eye: pick(EYES), glasses: Math.random() < 0.4, top: pick(CLOTH), legs: pick(CLOTH), shoes: pick(CLOTH) });
   changed();
 };
-const preset = extra => { cfg = me.character = JSON.parse(JSON.stringify(Character.DEFAULT)); Object.assign(cfg, extra.name ? { name: extra.name } : {}); Object.assign(cfg.cat, extra.cat || {}); changed(); };
+const preset = extra => { pal = JSON.parse(PAL_JSON); cfg = me.character = JSON.parse(JSON.stringify(Character.DEFAULT)); Object.assign(cfg, extra.name ? { name: extra.name } : {}); Object.assign(cfg.cat, extra.cat || {}); changed(); };
 document.getElementById("p-ilun").onclick = () => preset({});
 document.getElementById("p-iansa").onclick = () => preset({ name: "Iansã", cat: { fur: "#7c8294", eye: "#60e8d0", wing: "#4896ec", horn: "#e8eef8", mark: "bolt", markColor: "#ffe066" } });
-document.getElementById("try").onclick = () => { persist(); location.href = "simulator.html?c=" + me.id; };
+document.getElementById("apply").onclick = () => { persist(true); note(`Les nouveaux réglages de ${cfg.name || "votre compagnon"} sont appliqués ✓`, true); };
+document.getElementById("try").onclick = () => { persist(true); location.href = "simulator.html?c=" + me.id; };
 
 build(); refresh(); requestAnimationFrame(draw);
 </script>

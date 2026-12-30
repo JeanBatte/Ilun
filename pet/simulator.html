@@ -674,6 +674,12 @@ for (const a of ["baby", "young", "adult", "elder"]) fam.iansa[a] = load1(`famil
 if (ME && !Companions.intact(ME)) Character.apply(img, fam, ME.character);
 const LEFT = 56, RIGHT = 264, OUT_L = -60, OUT_R = 380, MARINE = 0, ONDINE = 1;
 const P = { STAND: 0, BLINK: 1, WALK_A: 2, WALK_B: 3, WAVE: 4, CHEER: 5, M_READ_A: 6, M_READ_B: 7, M_PET: 10, O_LAUGH_A: 6, O_LAUGH_B: 7, O_DANCE_A: 8, O_DANCE_B: 9, O_DANCE_C: 10, O_PET: 13 };
+const PAL = (ME && ME.character.pal) || null, palSheets = {};
+function palSheet(stage) {
+  if (!PAL) return null;
+  if (!(stage in palSheets)) { palSheets[stage] = null; Character.cat({ cat: PAL.cat }, stage).then(c => { palSheets[stage] = c; }).catch(() => {}); }
+  return palSheets[stage];
+}
 const IAN_ROW = { idle: 0, runR: 1, runL: 2, attention: 3, happy: 4, look: 5, sleep: 6, purr: 7, groom: 8 };
 let visit = null;
 
@@ -1278,7 +1284,9 @@ function drawVisit() {
   if (visit.catTextT > 0 && !visit.hideCat) bubbleAt(visit.catText, 64 + Pet.s.x + 96, 40);
   if (I.on) {
     const a = ANIM[I.act] || ANIM.idle, col = Math.floor((visit.t * 1000 % a[3]) / a[3] * a[2]);
-    g.drawImage(fam.iansa[Pet.stage()], col * 64, IAN_ROW[I.act] * 69, 64, 69, Math.round(I.x) - 96, FLOOR - 206, 192, 207);
+    const own = palSheet(Pet.stage());
+    if (own) g.drawImage(own, ((a[4] || 0) + col) * 64, (a[0] === "x" ? 11 + a[1] : a[1]) * 69, 64, 69, Math.round(I.x) - 96, FLOOR - 206, 192, 207);
+    else g.drawImage(fam.iansa[Pet.stage()], col * 64, IAN_ROW[I.act] * 69, 64, 69, Math.round(I.x) - 96, FLOOR - 206, 192, 207);
     if (I.act === "sleep") text("z", I.x + 34 + Math.sin(visit.t * 2) * 3, 150 - (visit.t * 8) % 20, "#b7a6ff");
     if (I.textT > 0) bubbleAt(I.text, I.x, 74);
   }
@@ -1573,7 +1581,7 @@ function debug() {
 load();
 const VISIT_NAMES = Object.keys(VISITS).filter(n => n[0] !== "_");
 const FIG_NAMES = ME && !Companions.intact(ME) ? [ME.character.figs[0].name || "Le grand", ME.character.figs[1].name || "Le petit"] : ["Marine", "Ondine"];
-const visitLabel = n => n.replace("Marine", FIG_NAMES[0]).replace("Ondine", FIG_NAMES[1]);
+const visitLabel = n => n.replace("Marine", FIG_NAMES[0]).replace("Ondine", FIG_NAMES[1]).replace("Iansã", (PAL && PAL.name) || "Iansã");
 for (const name of ["Au hasard", ...VISIT_NAMES]) {
   const b = document.createElement("button"); b.textContent = visitLabel(name);
   b.onclick = () => { if (Pet.s.act === "sleep") Pet.do("attention", 2, "Hein ? Quoi ?"); startVisit(name === "Au hasard" ? pick(VISIT_NAMES) : name); };
