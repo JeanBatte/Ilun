@@ -1628,19 +1628,15 @@ bool splash(uint32_t now) {
   if (!splashT) return false;
   if ((int32_t)(now - splashT) >= 0) { splashT = 0; return false; }
   if (!splashDrawn) {
-    const int k = 6, x0 = (W - LOGO_W * k) / 2, y0 = (H - LOGO_H * k) / 2;
+    const int k = 6, x0 = (W - LOGO_W * k) / 2, y0 = (H - LOGO_H * k) / 2 - 14;
     tft.fillScreen(rgb(21, 19, 28));
     for (int y = 0; y < LOGO_H; y++) for (int x = 0; x < LOGO_W; x++) {
       char c = pgm_read_byte(&LOGO[y * LOGO_W + x]);
       if (c != ' ') tft.fillRect(x0 + x * k, y0 + y * k, k, k, c == 'o' ? rgb(255, 201, 40) : c == '^' ? rgb(255, 143, 177) : PAPER);
     }
-    const uint16_t soft = rgb(100, 116, 139);
-    const int cx = (W - (16 + AKAZIAS_W)) / 2, ly = 216;
-    tft.drawCircle(cx + 5, ly + 9, 5, soft);
-    tft.setTextColor(soft);
-    tft.drawString("c", cx + 3, ly + 6, 1);
+    const int cx = (W - AKAZIAS_W) / 2, ly = H - AKAZIAS_H - 8;
     tft.setSwapBytes(true);
-    tft.pushImage(cx + 16, ly, AKAZIAS_W, AKAZIAS_H, AKAZIAS);
+    tft.pushImage(cx, ly, AKAZIAS_W, AKAZIAS_H, AKAZIAS);
     tft.setSwapBytes(false);
     splashDrawn = true;
   }
