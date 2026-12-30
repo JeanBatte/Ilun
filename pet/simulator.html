@@ -28,7 +28,7 @@
 <div class="panel">
   <p><a href="index.html">← Mes compagnons</a> · <a id="edit" href="editor.html">Modifier</a> · <a href="duo.html">Voisins</a></p>
   <h1 id="title">Ilun : simulateur</h1>
-  <p>L'écran fait 320 × 240, comme celui de la carte. Cliquez à la place du doigt : glissez sur le chat pour le caresser, touchez-le pour l'appeler.</p>
+  <p>L'écran fait 320 × 240, comme celui de la carte. Cliquez à la place du doigt : glissez sur votre compagnon pour le caresser, touchez-le pour l'appeler.</p>
   <h2>Vitesse du temps</h2>
   <div id="speed"></div>
   <h2>Alimentation</h2>
@@ -70,7 +70,8 @@ const FOODS = { fish: { sat: 30, name: "Poisson" }, chili: { sat: 18, name: "Pim
 
 const REBIRTH_H = 7800;
 const AGES = [["baby", 120], ["young", 600], ["adult", 6600], ["elder", Infinity]];
-const AGE_NAMES = { baby: "chaton", young: "jeune chat", adult: "adulte", elder: "vieux sage" };
+const IS_CAT = !ME || (ME.character.cat.species || "cat") === "cat";
+const AGE_NAMES = { baby: IS_CAT ? "chaton" : "bébé", young: IS_CAT ? "jeune chat" : "jeune", adult: "adulte", elder: "vieux sage" };
 
 const MOD = {
   baby: { learn: 2.0, hun: 1.3, tire: 1.4, move: 1.2, mis: 0.6, cal: 1.3 },

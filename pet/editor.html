@@ -150,7 +150,8 @@ async function refresh() {
   const mine = ++token, r = await Promise.all([Character.cat(cfg, stage), Character.fig(cfg, 0), Character.fig(cfg, 1)]);
   if (mine === token) sheets = { cat: r[0], figs: [r[1], r[2]] };
 }
-const changed = () => { build(); refresh(); };
+let paintAges = null;
+const changed = () => { build(); refresh(); if (paintAges) paintAges(); };
 
 const ANIMS = { "Repos": [0, 6, 5500], "Court": [1, 8, 1060], "Content": [4, 5, 840], "Travaille": [7, 6, 820], "Mange": [11, 4, 600],
                 "Dort": [12, 2, 2600], "Ronronne": [13, 4, 800], "Toilette": [17, 8, 1500], "Boude": [14, 2, 3000], "Crache du feu": [16, 3, 450] };
@@ -178,8 +179,9 @@ function bar(id, names, get, set, labels = {}) {
   const box = document.getElementById(id);
   const paint = () => box.replaceChildren(...names.map(n => el("button", { textContent: labels[n] || n, className: get() === n ? "on" : "", onclick: () => { set(n); paint(); } })));
   paint();
+  return paint;
 }
-bar("ages", Character.STAGES, () => stage, v => { stage = v; refresh(); }, { baby: "chaton", young: "jeune", adult: "adulte", elder: "vieux" });
+paintAges = bar("ages", Character.STAGES, () => stage, v => { stage = v; refresh(); }, { get baby() { return (cfg.cat.species || "cat") === "cat" ? "chaton" : "bébé"; }, young: "jeune", adult: "adulte", elder: "vieux" });
 bar("anims", Object.keys(ANIMS), () => anim, v => { anim = v; });
 bar("moments", ["Jour", "Soir", "Dodo"], () => moment, v => { moment = v; });
 
