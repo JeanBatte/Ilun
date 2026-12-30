@@ -717,7 +717,7 @@ const V = {
 const NET = "BroadcastChannel" in window ? new BroadcastChannel("ilun-now") : null;
 const MY_ID = (ME ? ME.id : "ilun") + "-" + Math.random().toString(36).slice(2, 7), TEST_CRATE = QUERY.has("crate");
 const CRATE = { x: 288, y: 122, w: 26, h: 24 };
-const peers = new Map();
+const peers = new Map(), STAY = 180, TRIPS = { _trip: 1, _friend: 1 };
 let asking = null, helloT = 0, autoT = 0;
 const hasCrate = () => hasItem(I_CRATE) || TEST_CRATE;
 const myLook = () => ({ cat: (ME ? ME.character : Character.DEFAULT).cat, stage: Pet.stage() });
@@ -732,7 +732,7 @@ function befriend(name) {
 function goVisit(q) {
   if (!hasCrate() || !calm()) return false;
   asking = { to: q.id, name: q.name, t: 3 };
-  send({ t: "ask", to: q.id, look: myLook() });
+  send({ t: "ask", to: q.id, look: myLook(), figs: myFigs() });
   Pet.do("look", 2, `Je vais voir ${q.name} ?`);
   return true;
 }
@@ -743,12 +743,17 @@ if (NET) NET.onmessage = e => {
   if (m.to !== MY_ID) return;
   if (m.t === "ask") {
     if (!calm() || !startVisit("_friend")) return send({ t: "no", to: m.from });
-    visit.guest = { name: m.name, x: -90, act: "idle", on: false, sheet: null, text: "", textT: 0, stage: m.look.stage };
+    visit.leave = 3.4 + STAY; visit.memo = [];
+    visit.guest = { id: m.from, name: m.name, figs: m.figs || [], x: -90, act: "idle", on: false, sheet: null, text: "", textT: 0, stage: m.look.stage };
     Character.cat({ cat: m.look.cat }, m.look.stage).then(c => { if (visit && visit.guest) visit.guest.sheet = c; });
-    send({ t: "yes", to: m.from });
+    send({ t: "yes", to: m.from, room: Pet.s.room || 0, figs: myFigs() });
+  } else if (m.t === "back") {
+    if (visit && visit.kind === "_friend" && visit.guest.id === m.from) visit.leave = Math.min(visit.leave, Math.max(visit.t + 0.05, 6.5));
+  } else if (m.t === "bye") {
+    if (visit && visit.kind === "_trip" && visit.peerId === m.from) { visit.memo = m.memo || []; visit.back = Math.min(visit.back, visit.t + 3.2); }
   } else if (asking && m.from === asking.to) {
     const who = asking; asking = null;
-    if (m.t === "yes" && startVisit("_trip")) visit.peer = who.name;
+    if (m.t === "yes" && startVisit("_trip")) { visit.peer = who.name; visit.peerId = who.to; visit.back = 6.6 + STAY; visit.memo = []; visit.room = m.room || 0; visit.figs = m.figs || []; }
     else Pet.do("look", 2.6, `${who.name} est occupé. Plus tard !`);
   }
 };
@@ -760,6 +765,68 @@ function updateNet(dt) {
   if (!around.length || !hasCrate()) { autoT = 0; return; }
   if (!autoT) autoT = rnd(60, 180);
   if (calm() && (autoT -= dt) <= 0) { autoT = rnd(2400, 5400); goVisit(pick(around)); }
+}
+const guestReady = () => visit && visit.kind === "_friend" && visit.guest.on && visit.t >= 6.4 && visit.t < visit.leave - 0.5;
+function together(k, d) {
+  if (!guestReady() || (visit.sp && visit.t < visit.sp.t0 + visit.sp.d && visit.sp.k !== "pet")) return false;
+  visit.sp = { k, t0: visit.t, d };
+  if (!visit.memo.includes(k)) { visit.memo.push(k); if (k === "play") earn(3); }
+  return true;
+}
+function guestPet(p) {
+  const G = visit.guest;
+  if (!guestReady() || Math.abs(p.x - G.x) > 50 || p.y < 90 || p.y > FLOOR) return false;
+  if (together("pet", 2)) fx.push({ c: "h", x: G.x, y: 110, t: 1.2 });
+  return true;
+}
+function tripStroke(p) {
+  if (visit.kind === "_friend" && guestPet(p)) return;
+  if (!visit.hideCat && onCat(p)) { V.cat("purr"); fx.push({ c: "h", x: 64 + Pet.s.x + 96, y: 96, t: 1.2 }); }
+}
+function tripTap(p) {
+  if (visit.kind === "_trip") {
+    if (visit.away && visit.back > visit.t + 3.4) { visit.back = visit.t + 3.4; visit.called = true; send({ t: "back", to: visit.peerId }); }
+    return;
+  }
+  if (p.y >= BAR && guestReady()) {
+    if (p.x < 160) { if (together("snack", 5)) V.say("Bon appétit !", 2); }
+    else if (together("play", 7)) V.say("Attrape !", 2);
+  }
+}
+const DECOR_LINES = [
+  ["Son canapé est très moelleux.", "Il y a un beau tapis, chez #."], ["Ça sentait bon dans sa cuisine !", "Sa cuisine est toute jolie."],
+  ["Il y a plein de jouets, là-bas !", "On était dans la chambre des jouets."], ["Son jardin est plein de fleurs.", "On a regardé le ciel, dans son jardin."],
+  ["Le grand lit était tout doux.", "Sa chambre est bien rangée."], ["Sa cave est pleine de trésors.", "Il fait bien frais, dans sa cave."],
+  ["De son toit, on voit tout !", "On a regardé loin, depuis son toit."]];
+const MEMO_LINES = { play: "On a bien joué à la balle, chez #.", snack: "On a goûté ensemble, chez #.", pet: "On m'a fait des caresses, chez #." };
+const HOST_MEMO = { play: "# joue bien à la balle !", snack: "# a tout mangé, l'autre jour.", pet: "# adore les caresses." };
+const myFigs = () => (ME ? ME.character : Character.DEFAULT).figs.map(f => f.name).filter(Boolean).slice(0, 2);
+function remember(name, figs, room, memo, host) {
+  const list = (Pet.s.pals || []).filter(q => q.name !== name), old = (Pet.s.pals || []).find(q => q.name === name);
+  list.unshift({ name, figs: figs || [], room, memo: [...new Set([...memo, ...(old ? old.memo : [])])], host, seen: (old ? old.seen : 0) + 1, told: 0 });
+  Pet.s.pals = list.slice(0, 4); palT = 9;
+}
+function palLines(m) {
+  const [a, b] = m.figs, out = ["Je pense à #.", "# est mon ami.", "Tu te souviens de # ?"];
+  if (m.host) out.push("# reviendra me voir ?", "C'était bien, la visite de #.", "J'ai montré la maison à #.");
+  else out.push("On retournera voir # ?", "C'était bien, chez #.", ...DECOR_LINES[m.room] || []);
+  for (const k of m.memo) out.push((m.host ? HOST_MEMO : MEMO_LINES)[k]);
+  if (m.seen > 1) out.push(m.host ? `# est déjà venu ${m.seen} fois !` : `Déjà ${m.seen} voyages chez # !`);
+  if (a) out.push(m.host ? `# m'a parlé de ${a}.` : `J'ai vu ${a}, chez #.`, `${a}, c'est la famille de #.`);
+  if (a && b) out.push(m.host ? `# vit avec ${a} et ${b}.` : `Chez #, il y a ${a} et ${b}.`);
+  if (b) out.push(m.host ? `Il paraît que ${b} gâte bien #.` : `${b} m'a dit bonjour, chez #.`);
+  return out;
+}
+let palT = 0;
+function updatePal(dt) {
+  const pals = Pet.s.pals || [];
+  if (!pals.length || (visit && TRIPS[visit.kind])) return;
+  if (!palT) palT = rnd(1200, 2400);
+  if ((palT -= dt) > 0 || !calm()) return;
+  palT = rnd(1200, 2400);
+  const m = pals[0].told ? pick(pals) : pals[0], line = !m.told && !m.host ? pick(DECOR_LINES[m.room] || palLines(m)) : pick(palLines(m));
+  m.told++;
+  Pet.do("look", 3.4, line.replace("#", m.name).replace(/\b(d|qu)e (?=[AEIOUYHÉÈÎ])/g, "$1'"));
 }
 function drawTrips() {
   const around = near().slice(0, 4), friends = Pet.s.friends || [];
@@ -782,7 +849,7 @@ function tripsTap(p) {
 
 const VISITS = {
   _trip(t) {
-    const home = 64 + Pet.s.x + 96, park = home + 76, away = 40, back = 3.2 + away;
+    const home = 64 + Pet.s.x + 96, park = home + 76, back = visit.back;
     visit.hideCat = t >= 1.7 && t < back + 1.4;
     if (t < 1) visit.crate = 380 + (park - 380) * t;
     else if (t < 1.9) visit.crate = park;
@@ -799,31 +866,43 @@ const VISITS = {
       befriend(visit.peer);
       Pet.s.moo = clamp(Pet.s.moo + 10); Pet.s.bond = clamp(Pet.s.bond + 1);
       if ((day.trips || 0) < 3) { day.trips = (day.trips || 0) + 1; earn(10); }
-      visit.after = ["happy", 2.8, pick([`Je reviens de chez ${visit.peer} !`, `${visit.peer} te dit bonjour !`, "Quel beau voyage !"])];
+      const m = visit.memo;
+      if (m.includes("play")) earn(3);
+      remember(visit.peer, visit.figs, visit.room, m, false);
+      visit.after = ["happy", 2.8, m.includes("play") ? "On a joué à la balle !" : m.includes("snack") ? "J'ai bien mangé là-bas !" : m.includes("pet") ? "On m'a fait des caresses !"
+        : pick([`Je reviens de chez ${visit.peer} !`, `${visit.peer} te dit bonjour !`, "Quel beau voyage !"])];
     }
     return [back + 3.3, false];
   },
   _friend(t) {
-    const G = visit.guest, park = 30, stay = 40, leave = 3.4 + stay;
+    const G = visit.guest, park = 30, leave = visit.leave, sp = visit.sp && t < visit.sp.t0 + visit.sp.d ? visit.sp : null;
     if (t < 3.4) visit.crate = null;
     else if (t < 4.4) visit.crate = -40 + (park + 40) * (t - 3.4);
     else if (t < leave + 2) visit.crate = park;
     else visit.crate = park + (-60 - park) * Math.min(1, (t - leave - 2) / 1.2);
     G.on = t >= 5 && t < leave + 1.6;
     if (t >= 5 && t < 6.4) { G.x = park + (104 - park) * (t - 5) / 1.4; G.act = "runR"; }
+    else if (t >= leave) {}
+    else if (sp) {
+      const beat = Math.floor((t - sp.t0) * 1.2) % 2;
+      if (sp.k === "snack") { G.act = "eat"; V.cat("eat"); }
+      else if (sp.k === "play") { G.act = beat ? "happy" : "attention"; V.cat(beat ? "attention" : "happy"); }
+      else G.act = "purr";
+    }
     else if (t < 9) G.act = "happy";
     else if (t < leave) {
       const k = Math.floor((t - 9) / 5) % 5;
       G.act = ["look", "purr", "happy", "groom", "attention"][k];
       V.cat(["happy", "look", "purr", "happy", "look"][k]);
     }
-    else if (t < leave + 1.6) { G.x = 104 + (park - 104) * Math.min(1, (t - leave) / 1.4); G.act = "runL"; }
+    if (t >= leave && t < leave + 1.6) { G.x = 104 + (park - 104) * Math.min(1, (t - leave) / 1.4); G.act = "runL"; }
     if (V.at(5)) { V.cat("attention"); V.say(`Oh ! ${G.name} !`, 2.4); }
     if (V.at(7)) { G.text = pick(["Coucou !", "Je passais par là !", "Salut, toi !"]); G.textT = 2.6; V.cat("happy"); }
     if (V.at(20)) { G.text = pick(["C'est joli chez toi.", "On est bien, ici.", "Tu as de la chance !"]); G.textT = 2.8; }
     if (V.at(leave - 1.5)) { G.text = pick(["À bientôt !", "Je rentre. Merci !", "Viens me voir aussi !"]); G.textT = 2.6; V.cat("attention"); }
+    if (V.at(leave)) send({ t: "bye", to: G.id, memo: visit.memo });
     if (V.at(leave + 3)) {
-      befriend(G.name); Pet.s.moo = clamp(Pet.s.moo + 8);
+      befriend(G.name); Pet.s.moo = clamp(Pet.s.moo + 8); remember(G.name, G.figs, Pet.s.room || 0, visit.memo, true);
       if ((day.guests || 0) < 3) { day.guests = (day.guests || 0) + 1; earn(5); }
       visit.after = ["happy", 2.4, pick([`${G.name} est super !`, "J'adore avoir de la visite."])];
     }
@@ -915,7 +994,7 @@ const VISITS = {
 };
 function updateVisit(dt) {
   if (!visit) return;
-  if (Pet.busy()) { visit = null; return; }
+  if (Pet.busy() && !TRIPS[visit.kind]) { visit = null; return; }
   visit.prev = visit.t; visit.t += dt;
   Pet.s.bubble = "";
   for (const a of [...visit.who, visit.ian, ...(visit.guest ? [visit.guest] : [])]) if (a.textT > 0) a.textT -= dt;
@@ -941,6 +1020,12 @@ function drawVisit() {
     const a = ANIM[G.act] || ANIM.idle, col = (a[4] || 0) + Math.floor((visit.t * 1000 % a[3]) / a[3] * a[2]);
     g.drawImage(G.sheet, col * 64, (a[0] === "x" ? 11 + a[1] : a[1]) * 69, 64, 69, Math.round(G.x) - 96, FLOOR - 206, 192, 207);
     if (G.textT > 0) bubbleAt(G.text, G.x, 60);
+    const sp = visit.sp && visit.t < visit.sp.t0 + visit.sp.d ? visit.sp : null, cx = 64 + Pet.s.x + 96;
+    if (sp && sp.k === "snack") { sprite("fish", G.x + 34, FLOOR - 8, 2); sprite("fish", cx - 34, FLOOR - 8, 2); }
+    if (sp && sp.k === "play") {
+      const u = (visit.t - sp.t0) * 1.2, k = u % 1, a = Math.floor(u) % 2 ? 1 - k : k;
+      sprite("ball", G.x + 24 + (cx - 48 - G.x) * a, FLOOR - 24 - Math.sin(k * Math.PI) * 56, 2);
+    }
   }
   if (visit.away) { box(60, 96, 200, 30, "#1c1a26", "#a884ef"); text(named(`Ilun est chez ${visit.peer}`), 160, 106, "#efeaff", "center"); }
   if (visit.catTextT > 0 && !visit.hideCat) bubbleAt(visit.catText, 64 + Pet.s.x + 96, 40);
@@ -1055,6 +1140,9 @@ function draw(now) {
     });
   } else if (game) {
     text(Games[game.type].hint, 160, BAR + 11, "#a79fc6", "center");
+  } else if (visit && TRIPS[visit.kind]) {
+    if (guestReady()) ["Goûter à deux", "Jouer à la balle"].forEach((label, i) => { box(2 + i * 159, BAR + 3, 157, 26, "#3a3450", "#ffe066"); text(label, 2 + i * 159 + 78, BAR + 11, "#efeaff", "center"); });
+    else text(visit.away ? (visit.called ? "Il arrive !" : "Touchez l'écran pour le rappeler") : visit.kind === "_friend" ? "Un copain est là" : "", 160, BAR + 11, "#a79fc6", "center");
   } else BUTTONS.forEach(([label, id], i) => {
     const on = (id === "lights" && s.lightsOff) || id === menu || (id === "play" && menu === "games");
     box(2 + i * 63.5, BAR + 3, 61.5, 26, on ? "#7a45d6" : "#3a3450", "#544c73");
@@ -1127,7 +1215,7 @@ function frame(now) {
     Pet.tick(dt, speed);
     updateVisit(dt);
     updateCouch(dt);
-    updateRooms(dt); updateBugs(dt); updateAndre(dt); updateNet(dt);
+    updateRooms(dt); updateBugs(dt); updateAndre(dt); updateNet(dt); updatePal(dt);
     if (s.next && s.actT <= 0.05) { Pet.do(s.next, 1.6, "Fwoosh !"); s.next = null; }
   }
   animT += dt * 1000;
@@ -1144,7 +1232,7 @@ cv.addEventListener("pointermove", e => {
   const p = pos(e), was = pointer; pointer = Object.assign(p, was ? { down: was.down, sx: was.sx, sy: was.sy } : {});
   if (was && was.down && onCat(p) && !menu && !game && !Pet.busy()) {
     drag += Math.hypot(p.x - was.x, p.y - was.y);
-    if (drag > 45) { drag = 0; Pet.pet(); }
+    if (drag > 45) { drag = 0; if (visit && TRIPS[visit.kind]) tripStroke(p); else Pet.pet(); }
   }
 });
 cv.addEventListener("pointerleave", () => { pointer = null; });
@@ -1152,6 +1240,7 @@ cv.addEventListener("pointerup", e => {
   const p = pos(e), moved = pointer ? Math.hypot(p.x - pointer.sx, p.y - pointer.sy) : 0;
   if (pointer) pointer.down = false;
   if (!Pet.s.powered || (moved > 8 && !game)) return;
+  if (visit && TRIPS[visit.kind]) return tripTap(p);
   if (menu === "info") { menu = p.x >= 192 && p.x < 288 && p.y >= 174 && p.y < 200 ? "shop" : null; return; }
   if (menu === "shop") return shopTap(p);
   if (menu === "zoo") return zooTap(p);

@@ -95,8 +95,13 @@ void updateSd(uint32_t now) {
   last = now; sdBackup();
 }
 
-struct Packet { char magic[4]; uint8_t kind, stage; uint8_t to[6]; char name[12]; uint32_t sheet; uint16_t pal[16]; };
-enum : uint8_t { N_HELLO, N_ASK, N_YES, N_NO, N_IDLE = 255 };
+struct Packet { char magic[4]; uint8_t kind, stage, room, memo; uint8_t to[6]; char name[12], figs[2][12]; uint32_t sheet; uint16_t pal[16]; };
+enum : uint8_t { N_HELLO, N_ASK, N_YES, N_NO, N_BACK, N_BYE, N_IDLE = 255 };
+struct Pal { char name[13], figs[2][13]; uint8_t room, memo, host, seen, told; };
+const char *const FIGS[2] = {"Marine", "Ondine"};
+Pal pals[3] = {};
+uint8_t tripMac[6];
+uint32_t palAt = 0;
 struct Peer { uint8_t mac[6]; char name[13]; uint32_t seen; };
 const uint8_t EVERYONE[6] = {255, 255, 255, 255, 255, 255};
 Peer peers[4] = {};
@@ -113,7 +118,7 @@ bool alive(const Peer &q) { return q.seen && millis() - q.seen < 60000; }
 int nearCount() { int n = 0; for (const Peer &q : peers) n += alive(q); return n; }
 bool canTrip() { return pet.has(I_CRATE) && canRoam(); }
 void onNow(const uint8_t *mac, const uint8_t *data, int len) {
-  if (len != sizeof(Packet) || memcmp(data, "ILN2", 4)) return;
+  if (len != sizeof(Packet) || memcmp(data, "ILN3", 4)) return;
   const Packet *p = (const Packet *)data;
   if (p->kind == N_HELLO) {
     Peer *slot = &peers[0];
@@ -122,11 +127,63 @@ void onNow(const uint8_t *mac, const uint8_t *data, int len) {
   } else if (!memcmp(p->to, myMac, 6) && gotKind == N_IDLE) { memcpy(&got, p, sizeof(got)); memcpy(gotMac, mac, 6); gotKind = p->kind; }
 }
 void nowSend(uint8_t kind, const uint8_t *to = EVERYONE) {
-  Packet p = {{'I', 'L', 'N', '2'}, kind, (uint8_t)pet.stage(), {}, "", sheetId(), {}};
+  Packet p = {};
+  memcpy(p.magic, "ILN3", 4); p.kind = kind; p.stage = pet.stage(); p.room = pet.s.room; p.memo = trip.memo; p.sheet = sheetId();
   memcpy(p.to, to, 6); strncpy(p.name, myName, sizeof(p.name)); memcpy(p.pal, catPal, sizeof(p.pal));
+  for (int i = 0; i < 2; i++) strncpy(p.figs[i], FIGS[i], 12);
   esp_now_send(EVERYONE, (const uint8_t *)&p, sizeof(p));
 }
 bool calm() { return pet.act != A_SLEEP && !pet.busy() && visit.kind == V_NONE && !pet.wantVisit && game.type == G_NONE && menu == M_NONE && !pet.s.lightsOff && couch == 0 && !wake; }
+void remember(bool host) {
+  Pal m = {};
+  strlcpy(m.name, trip.peer, 13); memcpy(m.figs, trip.figs, sizeof(m.figs));
+  m.room = host ? pet.s.room : trip.room; m.memo = trip.memo; m.host = host; m.seen = 1;
+  Pal list[3] = {};
+  int n = 1;
+  for (const Pal &q : pals) { if (!q.name[0]) continue; if (!strcmp(q.name, m.name)) { m.memo |= q.memo; m.seen = min(q.seen + 1, 99); } else if (n < 3) list[n++] = q; }
+  list[0] = m; memcpy(pals, list, sizeof(pals));
+  prefs.putBytes("pals", pals, sizeof(pals));
+  palAt = (millis() + 9000) | 1;
+}
+void fill(char *out, size_t size, const char *fmt, const Pal &m) {
+  size_t n = 0;
+  for (const char *c = fmt; *c && n + 1 < size; c++) {
+    const char *in = *c == '#' ? m.name : *c == '@' ? m.figs[0] : *c == '&' ? m.figs[1] : nullptr;
+    if (*c == '%') { n += snprintf(out + n, size - n, "%d", m.seen); continue; }
+    if (!in) { out[n++] = *c; continue; }
+    if (strchr("AEIOUYH", in[0]) && n >= 3 && out[n - 1] == ' ' && out[n - 2] == 'e' && (out[n - 3] == 'd' || out[n - 3] == 'u')) { out[n - 2] = '\''; n--; }
+    n += strlcpy(out + n, in, size - n);
+  }
+  out[min(n, size - 1)] = 0;
+}
+void palSay() {
+  static const char *const DECOR[7][2] = {
+    {"Son canapé est très moelleux.", "Il y a un beau tapis, chez #."}, {"Ça sentait bon dans sa cuisine !", "Sa cuisine est toute jolie."},
+    {"Il y a plein de jouets, là-bas !", "On était dans la chambre des jouets."}, {"Son jardin est plein de fleurs.", "On a regardé le ciel, dans son jardin."},
+    {"Le grand lit était tout doux.", "Sa chambre est bien rangée."}, {"Sa cave est pleine de trésors.", "Il fait bien frais, dans sa cave."},
+    {"De son toit, on voit tout !", "On a regardé loin, depuis son toit."}};
+  static const char *const MINE[4] = {"", "On m'a fait des caresses, chez #.", "On a goûté ensemble, chez #.", "On a bien joué à la balle, chez #."};
+  static const char *const THEIRS[4] = {"", "# adore les caresses.", "# a tout mangé, l'autre jour.", "# joue bien à la balle !"};
+  static char line[64];
+  const char *f[20];
+  int n = 0, c = 0;
+  for (const Pal &q : pals) n += q.name[0] != 0;
+  if (!n) return;
+  Pal &m = pals[pals[0].told ? random(n) : 0];
+  const char *const *decor = DECOR[m.room < 7 ? m.room : 0];
+  bool a = m.figs[0][0], b = m.figs[1][0];
+  f[c++] = "Je pense à #."; f[c++] = "# est mon ami."; f[c++] = "Tu te souviens de # ?";
+  if (m.host) { f[c++] = "# reviendra me voir ?"; f[c++] = "C'était bien, la visite de #."; f[c++] = "J'ai montré la maison à #."; }
+  else { f[c++] = "On retournera voir # ?"; f[c++] = "C'était bien, chez #."; f[c++] = decor[0]; f[c++] = decor[1]; }
+  for (int k = 1; k < 4; k++) if (m.memo & (1 << k)) f[c++] = (m.host ? THEIRS : MINE)[k];
+  if (m.seen > 1) f[c++] = m.host ? "# est déjà venu % fois !" : "Déjà % voyages chez # !";
+  if (a) { f[c++] = m.host ? "# m'a parlé de @." : "J'ai vu @, chez #."; f[c++] = "@, c'est la famille de #."; }
+  if (a && b) f[c++] = m.host ? "# vit avec @ et &." : "Chez #, il y a @ et &.";
+  if (b) f[c++] = m.host ? "Il paraît que & gâte bien #." : "& m'a dit bonjour, chez #.";
+  fill(line, sizeof(line), !m.told && !m.host ? decor[random(2)] : f[random(c)], m);
+  if (m.told < 250) m.told++;
+  pet.say(line, 3.4f);
+}
 void befriend(const char *name) {
   char list[4][13] = {};
   int n = 0;
@@ -167,8 +224,11 @@ void updateFriends(uint32_t now) {
       WiFi.macAddress(myMac);
     }
   }
+  if (trip.sendBack) { trip.sendBack = false; if (nowUp) nowSend(N_BACK, tripMac); }
+  if (trip.sendBye) { trip.sendBye = false; if (nowUp) nowSend(N_BYE, tripMac); }
+  if (palAt && (int32_t)(now - palAt) >= 0 && calm()) { palAt = (now + random(1200000, 2400000)) | 1; palSay(); }
   if (trip.done) {
-    befriend(trip.peer);
+    befriend(trip.peer); remember(trip.done == 2);
     pet.s.moo = clampf(pet.s.moo + (trip.done == 1 ? 10 : 8));
     if (trip.done == 1) { pet.s.bond = clampf(pet.s.bond + 1); if (trips < 3) { trips++; pet.earn(10); } }
     else if (guests < 3) { guests++; pet.earn(5); }
@@ -178,16 +238,26 @@ void updateFriends(uint32_t now) {
   if (now - lastHello > 15000) { lastHello = now; nowSend(N_HELLO); }
   if (gotKind != N_IDLE) {
     uint8_t kind = gotKind;
+    bool from = !memcmp(gotMac, tripMac, 6);
+    auto meet = [&]() {
+      memcpy(tripMac, gotMac, 6); memcpy(trip.peer, got.name, 12); trip.peer[12] = 0;
+      for (int i = 0; i < 2; i++) { memcpy(trip.figs[i], got.figs[i], 12); trip.figs[i][12] = 0; }
+      trip.memo = trip.sp = 0; trip.called = trip.sendBack = trip.sendBye = false; play(S_FRIEND);
+    };
     if (kind == N_ASK) {
       if (calm()) {
-        memcpy(trip.peer, got.name, 12); trip.peer[12] = 0;
+        meet();
         trip.stage = min<uint8_t>(got.stage, SPR_COUNT / SPR_STAGE - 1); trip.same = got.sheet == sheetId();
-        memcpy(trip.pal, got.pal, sizeof(trip.pal)); trip.x = -90; trip.textT = 0;
-        pet.wantVisit = V_FRIEND; nowSend(N_YES, gotMac); play(S_FRIEND);
+        memcpy(trip.pal, got.pal, sizeof(trip.pal)); trip.x = -90; trip.textT = 0; trip.leave = 3.4f + STAY;
+        pet.wantVisit = V_FRIEND; nowSend(N_YES, gotMac);
       } else nowSend(N_NO, gotMac);
+    } else if (kind == N_BACK) {
+      if (from && visit.kind == V_FRIEND) trip.leave = min(trip.leave, max(visit.t + 0.05f, 6.5f));
+    } else if (kind == N_BYE) {
+      if (from && visit.kind == V_TRIP) { trip.memo = got.memo; trip.back = min(trip.back, visit.t + 3.2f); }
     } else if (asking.until && !memcmp(gotMac, asking.mac, 6)) {
       asking.until = 0;
-      if (kind == N_YES && calm()) { strlcpy(trip.peer, asking.name, 13); pet.wantVisit = V_TRIP; play(S_FRIEND); }
+      if (kind == N_YES && calm()) { meet(); trip.room = got.room; trip.back = 6.6f + STAY; pet.wantVisit = V_TRIP; }
       else { snprintf(line, sizeof(line), "%s est occupé. Plus tard !", asking.name); pet.say(line, 2.6f); }
     }
     gotKind = N_IDLE;
@@ -269,6 +339,7 @@ void labSetup() {
   pinMode(PIN_BOOT, INPUT_PULLUP);
   if (prefs.isKey("name")) prefs.getString("name", myName, sizeof(myName));
   if (prefs.isKey("friends")) prefs.getBytes("friends", friends, sizeof(friends));
+  if (prefs.getBytesLength("pals") == sizeof(pals)) { prefs.getBytes("pals", pals, sizeof(pals)); if (pals[0].name[0]) palAt = (millis() + random(1200000, 2400000)) | 1; }
   ledcSetup(CH_SOUND, 2000, 10); ledcAttachPin(PIN_SPEAKER, CH_SOUND); ledcWrite(CH_SOUND, 0);
   const int pins[3] = {PIN_LED_R, PIN_LED_G, PIN_LED_B}, chans[3] = {CH_R, CH_G, CH_B};
   for (int i = 0; i < 3; i++) { ledcSetup(chans[i], 19500, 8); ledcAttachPin(pins[i], chans[i]); }
