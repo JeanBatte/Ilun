@@ -36,6 +36,12 @@
   <h2>Visites</h2>
   <p>Les visites courantes de la famille, pour voir ce que ça donne. Sur la carte, elles arrivent toutes seules.</p>
   <div id="visits"></div>
+  <h2>Réglages</h2>
+  <p>Sur la carte, ces réglages se font depuis une page ouverte sur le téléphone.</p>
+  <p><input id="city" placeholder="Ville, pour la météo" size="18"> <button id="cityGo">Chercher</button> <span id="cityOut"></span></p>
+  <p><button id="veil">Mode veilleuse</button></p>
+  <div id="dates"></div>
+  <p><input id="dName" placeholder="Prénom" size="9"> <input id="dDay" type="number" min="1" max="31" placeholder="jour" style="width:52px"> <input id="dMonth" type="number" min="1" max="12" placeholder="mois" style="width:52px"> <button id="dAdd">Ajouter une date</button></p>
   <h2>Claude Code</h2>
   <div id="claude"></div>
   <h2>Sous le capot</h2>
@@ -86,7 +92,7 @@ function birth() {
     lastTouch: 0, deed: null, deedT: 999, pets: 0, napping: false,
     lightsOff: false, claude: "none", powered: true,
     bubble: "", bubbleT: 0, marks: [],
-    embers: 0, rooms: [0], room: 0, items: 0, zoo: 0,
+    embers: 0, rooms: [0], room: 0, items: 0, zoo: 0, born: today(),
   };
 }
 
@@ -128,7 +134,7 @@ const Pet = {
     if (s.sick && (s.sickH -= h) <= 0) { s.sick = null; if (!asleep) this.do("happy", 2, "Ça va mieux !"); }
 
     const st = this.stage();
-    if (st !== s.seen) { s.seen = st; this.do("happy", 3, st === "elder" ? "Me voilà sage !" : "J'ai grandi !"); }
+    if (st !== s.seen) { s.seen = st; keep("s" + s.life + st, st === "elder" ? "Devenu sage" : "A grandi : " + AGE_NAMES[st]); this.do("happy", 3, st === "elder" ? "Me voilà sage !" : "J'ai grandi !"); }
 
     if (s.age / 3600 >= REBIRTH_H && !asleep && !this.busy()) { s.x = 0; this.phase("burn", 3.5, "À tout de suite ! ♥"); }
 
@@ -449,9 +455,13 @@ function text(str, x, y, color = "#efeaff", align = "left", size = 9) {
 function box(x, y, w, h, fill, edge) { g.fillStyle = edge; g.fillRect(x, y, w, h); g.fillStyle = fill; g.fillRect(x + 1, y + 1, w - 2, h - 2); }
 
 const hourNow = () => { if (window.testHour != null) return window.testHour; const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
-const nightAmt = h => h < 6.5 || h >= 19 ? 1 : h < 8 ? (8 - h) / 1.5 : h < 17 ? 0 : (h - 17) / 2;
-const SKY_KEYS = [[0, 0], [6.5, 0], [7.5, 1], [8.5, 2], [16.5, 2], [17.75, 1], [19, 0], [24, 0]];
+function cfg() { return Pet.s.cfg || (Pet.s.cfg = { dates: [], city: "", lat: null, lon: null, veil: false }); }
+function today() { if (window.testDate) return window.testDate; const d = new Date(); return [d.getDate(), d.getMonth() + 1, d.getFullYear()]; }
+function season() { if (window.testSeason != null) return window.testSeason; const k = Math.floor(today()[1] % 12 / 3); return cfg().lat < 0 ? (k + 2) % 4 : k; }
+const SUN = [[8.5, 16.5], [7.5, 18.5], [6.5, 20.5], [8, 17.5]];
+const nightAmt = h => { const [r, s] = SUN[season()]; return h < r - 1.5 || h >= s + 2 ? 1 : h < r ? (r - h) / 1.5 : h < s ? 0 : (h - s) / 2; };
 function skyAt(h, r, g, b) {
+  const [up, down] = SUN[season()], SKY_KEYS = [[0, 0], [up - 1.5, 0], [up - 0.5, 1], [up + 0.5, 2], [down - 0.5, 2], [down + 0.75, 1], [down + 2, 0], [24, 0]];
   const col = [[20, 26, 58], [240, 150, 110], [r, g, b]];
   let i = 0; while (i < SKY_KEYS.length - 2 && h >= SKY_KEYS[i + 1][0]) i++;
   const [h0, a] = SKY_KEYS[i], [h1, c] = SKY_KEYS[i + 1], u = clamp((h - h0) / (h1 - h0), 0, 1);
@@ -558,6 +568,11 @@ function bugTap(p) {
   const B = BUGS[bug.k], fresh = !knows(bug.k), rare = B[9] === 3;
   Pet.s.zoo = ((Pet.s.zoo || 0) | 1 << bug.k) >>> 0;
   earn(rare ? (fresh ? 200 : 20) : fresh ? 25 : 3);
+  if (fresh) {
+    const n = BUGS.filter((B, k) => knows(k)).length;
+    if (rare) keep("z" + bug.k, "Trésor : " + B[0]);
+    if (n === 1 || n === 10 || n === 20 || n === BUGS.length) keep("zc" + n, n === BUGS.length ? "Carnet du jardin complet !" : n === 1 ? "Première page du carnet" : n + " pages au carnet");
+  }
   fx.push({ c: "h", x: bug.x, y: bugY(bug) + 10, t: 1.2 });
   Pet.do("happy", rare ? 3.2 : 2.6, rare ? `Incroyable ! ${B[0]} !` : fresh ? `Nouveau : ${B[0]} !` : `${B[0]} ! Bien vu !`);
   bug = null;
@@ -626,12 +641,13 @@ function shopTap(p) {
     if (i >= ITEMS.length || hasItem(i) || !itemOpen(i) || s.embers < ITEMS[i][1]) return;
     s.embers -= ITEMS[i][1]; s.items = (s.items || 0) | 1 << i;
     if (i === I_FLAP) roomT = 8;
+    keep("i" + i, "Achat : " + ITEMS[i][0]);
     Pet.do("happy", 2.8, ITEMS[i][3]);
     return;
   }
   i++;
   if (i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
-  s.embers -= ROOM_PRICE[i]; s.rooms.push(i);
+  s.embers -= ROOM_PRICE[i]; s.rooms.push(i); keep("r" + i, "Nouvelle pièce : " + ROOM_NAMES[i]);
   Pet.do("happy", 2.4, "Une nouvelle pièce !"); goRoom(i);
 }
 function drawShop() {
@@ -741,6 +757,8 @@ if (NET) NET.onmessage = e => {
   if (!m || m.from === MY_ID || !Pet.s.powered) return;
   if (m.t === "hello") { peers.set(m.from, { id: m.from, name: m.name, seen: performance.now() }); return; }
   if (m.to !== MY_ID) return;
+  if (m.t === "duel") { if (visit && visit.kind === "_trip" && visit.peerId === m.from && visit.away) { if (m.n === 1) duel = null; duelRound(m.n, m.wait); } return; }
+  if (m.t === "tap") { if (duel && duel.peer === m.from && m.n === duel.n) duel.theirs = m.ms; return; }
   if (m.t === "ask") {
     if (!calm() || !startVisit("_friend")) return send({ t: "no", to: m.from });
     visit.leave = 3.4 + STAY; visit.memo = [];
@@ -750,7 +768,7 @@ if (NET) NET.onmessage = e => {
   } else if (m.t === "back") {
     if (visit && visit.kind === "_friend" && visit.guest.id === m.from) visit.leave = Math.min(visit.leave, Math.max(visit.t + 0.05, 6.5));
   } else if (m.t === "bye") {
-    if (visit && visit.kind === "_trip" && visit.peerId === m.from) { visit.memo = m.memo || []; visit.back = Math.min(visit.back, visit.t + 3.2); }
+    if (visit && visit.kind === "_trip" && visit.peerId === m.from) { visit.memo = m.memo || []; visit.gift = m.gift; visit.back = Math.min(visit.back, visit.t + 3.2); }
   } else if (asking && m.from === asking.to) {
     const who = asking; asking = null;
     if (m.t === "yes" && startVisit("_trip")) { visit.peer = who.name; visit.peerId = who.to; visit.back = 6.6 + STAY; visit.memo = []; visit.room = m.room || 0; visit.figs = m.figs || []; }
@@ -784,13 +802,17 @@ function tripStroke(p) {
   if (!visit.hideCat && onCat(p)) { V.cat("purr"); fx.push({ c: "h", x: 64 + Pet.s.x + 96, y: 96, t: 1.2 }); }
 }
 function tripTap(p) {
+  if (duel) return duelTap();
   if (visit.kind === "_trip") {
     if (visit.away && visit.back > visit.t + 3.4) { visit.back = visit.t + 3.4; visit.called = true; send({ t: "back", to: visit.peerId }); }
     return;
   }
   if (p.y >= BAR && guestReady()) {
-    if (p.x < 160) { if (together("snack", 5)) V.say("Bon appétit !", 2); }
-    else if (together("play", 7)) V.say("Attrape !", 2);
+    const i = Math.floor((p.x - 2) / 79.5);
+    if (i <= 0) { if (together("snack", 5)) V.say("Bon appétit !", 2); }
+    else if (i === 1) { if (together("play", 7)) V.say("Attrape !", 2); }
+    else if (i === 2) giveGift();
+    else duelStart();
   }
 }
 const DECOR_LINES = [
@@ -805,6 +827,7 @@ function remember(name, figs, room, memo, host) {
   const list = (Pet.s.pals || []).filter(q => q.name !== name), old = (Pet.s.pals || []).find(q => q.name === name);
   list.unshift({ name, figs: figs || [], room, memo: [...new Set([...memo, ...(old ? old.memo : [])])], host, seen: (old ? old.seen : 0) + 1, told: 0 });
   Pet.s.pals = list.slice(0, 4); palT = 9;
+  if (!old) keep("p" + name, (host ? "Première visite de " : "Premier voyage chez ") + name);
 }
 function palLines(m) {
   const [a, b] = m.figs, out = ["Je pense à #.", "# est mon ami.", "Tu te souviens de # ?"];
@@ -847,6 +870,200 @@ function tripsTap(p) {
   if (p.x >= 36 && p.x <= 284 && p.y >= 48 && i < around.length) goVisit(around[i]);
 }
 
+const stamp = () => { const [d, m, y] = today(); return [d, m].map(v => String(v).padStart(2, "0")).join("/") + "/" + String(y % 100).padStart(2, "0"); };
+function keep(key, line) {
+  const a = Pet.s.album || (Pet.s.album = []);
+  if (a.some(e => e.k === key)) return;
+  a.push({ k: key, d: stamp(), t: line }); if (a.length > 40) a.shift();
+}
+let albumPage = 0;
+function drawAlbum() {
+  const a = [...(Pet.s.album || [])].reverse(), pages = Math.max(1, Math.ceil(a.length / 8));
+  albumPage = Math.min(albumPage, pages - 1);
+  box(30, 24, 260, 176, "#1c1a26", "#a884ef");
+  text("Album", 44, 30, "#ffe066", "left", 11); text(`${albumPage + 1}/${pages}`, 276, 32, "#8f88ab", "right");
+  if (!a.length) text("Les beaux moments viendront ici.", 160, 100, "#8f88ab", "center");
+  a.slice(albumPage * 8, albumPage * 8 + 8).forEach((e, i) => { text(e.d, 38, 51 + i * 16, "#a884ef", "left", 8); text(e.t.slice(0, 36), 84, 50 + i * 16); });
+  if (pages > 1) { box(36, 178, 26, 18, "#3a3450", "#544c73"); text("<", 49, 183, "#efeaff", "center"); box(258, 178, 26, 18, "#3a3450", "#544c73"); text(">", 271, 183, "#efeaff", "center"); }
+  text("(touchez ailleurs pour fermer)", 160, 186, "#544c73", "center", 8);
+}
+function albumTap(p) {
+  const pages = Math.ceil((Pet.s.album || []).length / 8);
+  if (pages > 1 && p.y >= 172 && p.y < 200 && (p.x < 70 || p.x > 250) && p.x >= 30 && p.x <= 290) { albumPage = (albumPage + (p.x < 70 ? pages - 1 : 1)) % pages; return; }
+  menu = null;
+}
+
+const WX_NAMES = { clear: "ciel dégagé", cloud: "nuages", fog: "brouillard", rain: "pluie", snow: "neige", storm: "orage" };
+const WX_LINES = {
+  clear: ["Il fait beau dehors !", "Quel beau ciel !"], cloud: ["Tiens, des nuages.", "Le ciel est tout gris."], fog: ["On ne voit rien, dehors !", "Quel brouillard !"],
+  rain: ["Il pleut dehors.", "J'aime écouter la pluie.", "On est bien, au sec."], snow: ["Oh, de la neige !", "Tout est blanc dehors !"], storm: ["Ça gronde dehors !", "Un orage ! On reste au chaud."],
+};
+const wx = { k: null, temp: null, t: 0, sayT: 30 };
+const wxKind = c => c <= 1 ? "clear" : c <= 3 ? "cloud" : c <= 48 ? "fog" : c >= 95 ? "storm" : (c >= 71 && c <= 77) || c === 85 || c === 86 ? "snow" : "rain";
+const weather = () => window.testWeather || wx.k;
+async function fetchWeather() {
+  const c = cfg();
+  if (c.lat == null) { wx.k = null; return; }
+  try {
+    const r = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current=temperature_2m,weather_code`)).json(), k = wxKind(r.current.weather_code);
+    if (k !== wx.k) wx.sayT = Math.min(wx.sayT, 20);
+    wx.k = k; wx.temp = Math.round(r.current.temperature_2m);
+  } catch (e) {}
+}
+function updateWeather(dt) {
+  if ((wx.t -= dt) <= 0) { wx.t = 1800; fetchWeather(); }
+  const k = weather();
+  if (!k) return;
+  if (k === "snow") keep("snow" + today()[2], "Il a neigé !");
+  if ((wx.sayT -= dt) > 0 || !calm() || Pet.s.act !== "idle") return;
+  wx.sayT = rnd(2400, 4800);
+  const T = wx.temp, lines = [...WX_LINES[k]];
+  if (T != null && T <= 2) lines.push(`Brr, ${T}° dehors !`);
+  if (T != null && T >= 28) lines.push(`Quelle chaleur, ${T}° !`);
+  Pet.do("look", 3.2, pick(lines));
+}
+function drawSky(rects, now) {
+  const k = weather(), se = season(), garden = (Pet.s.room || 0) === GARDEN, T = now / 1000;
+  const zones = garden ? [[0, 0, 320, FLOOR]] : rects.filter(r => r[7] === 1);
+  if (k && k !== "clear") for (const [x, y, w, h] of zones) {
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    if (k === "fog") { g.fillStyle = "rgba(200,204,214,0.5)"; g.fillRect(x, y, w, h); }
+    else { g.fillStyle = `rgba(120,124,140,${garden ? 0.14 : 0.45})`; g.fillRect(x, y, w, h); }
+    const n = Math.max(3, Math.round(w * h / (garden ? 1400 : 420)));
+    if (k === "rain" || k === "storm") { g.fillStyle = "#9cc4ea"; for (let i = 0; i < n; i++) g.fillRect(x + (i * 53.7) % w, y + (T * 190 + i * 37.3) % (h + 8) - 8, 1, 5); }
+    if (k === "snow") { g.fillStyle = "#ffffff"; for (let i = 0; i < n; i++) g.fillRect(x + ((i * 53.7 + Math.sin(T + i) * 5) % w + w) % w, y + (T * 22 + i * 29.3) % h, 2, 2); }
+    if (k === "storm" && Math.floor(T / 0.12) % 67 === 0) { g.fillStyle = "rgba(255,255,255,0.7)"; g.fillRect(x, y, w, h); }
+    g.restore();
+  }
+  if (!garden) return;
+  if (se === 0 || k === "snow") { g.fillStyle = "#eef2ff"; g.fillRect(0, FLOOR - 1, 320, 5); for (let i = 0; i < 9; i++) g.fillRect(8 + i * 37, FLOOR - 3, 14 + (i * 7) % 9, 2); }
+  if (se === 3) for (let i = 0; i < 14; i++) {
+    g.fillStyle = ["#d9742b", "#b8482a", "#c9a03a"][i % 3];
+    if (i < 8) g.fillRect(((i * 71 + Math.sin(T * 0.8 + i) * 14) % 320 + 320) % 320, 20 + (T * 14 + i * 47) % (FLOOR - 22), 3, 2);
+    else g.fillRect(14 + (i - 8) * 53, FLOOR + 1 - i % 2, 4, 2);
+  }
+  if (se === 1) for (let i = 0; i < 13; i++) {
+    if (i < 6) { g.fillStyle = "#ffc4dc"; g.fillRect(((i * 83 + Math.sin(T * 0.6 + i) * 18) % 320 + 320) % 320, 20 + (T * 9 + i * 61) % (FLOOR - 22), 2, 2); }
+    else { g.fillStyle = "#4f9a55"; g.fillRect(21 + (i - 6) * 44, FLOOR - 2, 1, 4); g.fillStyle = i % 2 ? "#ff8fb1" : "#ffe066"; g.fillRect(20 + (i - 6) * 44, FLOOR - 4, 3, 3); }
+  }
+  if (se === 2 && nightAmt(hourNow()) > 0.5) for (let i = 0; i < 6; i++) if (Math.sin(T * 1.7 + i * 2.1) > 0.2) { g.fillStyle = "#f6ff8a"; g.fillRect(30 + (i * 57 + Math.sin(T * 0.4 + i) * 20) % 260, 70 + (i * 37) % 90 + Math.cos(T * 0.5 + i) * 8, 2, 2); }
+}
+
+const FEASTS = [[1, 1, "Bonne année !"], [14, 2, "Joyeuse Saint-Valentin !"], [31, 10, "Joyeux Halloween !"], [25, 12, "Joyeux Noël !"]];
+let partyT = 6, partyKey = "", partyList = [];
+const confetti = [];
+function party() {
+  const [d, m, y] = today(), key = d + "/" + m + JSON.stringify(cfg().dates);
+  if (key === partyKey) return partyList;
+  const out = [], b = Pet.s.born;
+  for (const e of cfg().dates) if (e.d === d && e.m === m && e.n) out.push(`Joyeux anniversaire, ${e.n} !`);
+  if (b && b[0] === d && b[1] === m && b[2] < y) out.push(`C'est mon anniversaire ! ${y - b[2]} an${y - b[2] > 1 ? "s" : ""} !`);
+  for (const f of FEASTS) if (f[0] === d && f[1] === m) out.push(f[2]);
+  partyKey = key; partyList = out; partyT = 6;
+  return out;
+}
+function updateParty(dt) {
+  for (const c of confetti) { c.y += c.v * dt; c.t -= dt; }
+  while (confetti.length && confetti[0].t <= 0) confetti.shift();
+  const list = party();
+  if (!list.length || (partyT -= dt) > 0 || !calm() || Pet.s.act !== "idle") return;
+  partyT = rnd(1500, 3000);
+  const line = pick(list);
+  keep("f" + today()[2] + line, line.replace(/^Joyeux anniversaire, (.*) !$/, "Anniversaire : $1").replace(/ !/g, ""));
+  Pet.do("happy", 3.4, line);
+  for (let i = 0; i < 30; i++) confetti.push({ x: rnd(16, 304), y: rnd(-50, 14), v: rnd(34, 76), c: pick(RAINBOW), t: 4.2 });
+}
+function drawParty() {
+  if (party().length) for (let i = 0; i < 16; i++) {
+    const x = 7 + i * 20, y = 20 + Math.round(Math.sin(i / 15 * Math.PI) * 6);
+    g.fillStyle = "#544c73"; g.fillRect(x - 6, y, 20, 1);
+    g.fillStyle = RAINBOW[i % RAINBOW.length]; g.fillRect(x, y + 1, 7, 2); g.fillRect(x + 1, y + 3, 5, 2); g.fillRect(x + 2, y + 5, 3, 2); g.fillRect(x + 3, y + 7, 1, 1);
+  }
+  for (const c of confetti) { g.fillStyle = c.c; g.fillRect(c.x + Math.sin(c.y / 9) * 3, c.y, 3, 3); }
+}
+
+const PAW = ["..#.#..", "#.#.#.#", "#.....#", "..###..", ".#####.", ".#####.", "..###.."];
+let wakeAt = 0, wasVeiled = false;
+const veiled = () => !!window.testVeil || (cfg().veil && !game && !menu && !visit && (Pet.s.lightsOff || nightAmt(hourNow()) >= 1) && performance.now() - wakeAt > 20000);
+function drawVeil(now) {
+  g.fillStyle = "rgba(8,6,14,0.86)"; g.fillRect(0, 0, 320, 240);
+  bitmap(PAW, 292, 216, `rgba(255,190,120,${(0.4 + 0.3 * Math.sin(now / 1600)).toFixed(2)})`, 2);
+}
+
+Object.assign(MEMO_LINES, { gift: "# m'a fait un cadeau.", duel: "On a fait la course à la souris, chez #." });
+Object.assign(HOST_MEMO, { gift: "J'ai fait un cadeau à #.", duel: "# est rapide à la souris !" });
+function giveGift() {
+  if (visit.memo.includes("gift")) return V.say("Déjà offert !", 1.6);
+  if (!together("gift", 4)) return;
+  const mine = BUGS.map((B, k) => k).filter(k => knows(k) && BUGS[k][9] !== 3);
+  visit.gift = mine.length ? pick(mine) : -1;
+  V.say("C'est pour toi !", 2.2); earn(3);
+  fx.push({ c: "h", x: visit.guest.x, y: 110, t: 1.4 });
+}
+function takeGift() {
+  const k = visit.gift, who = visit.peer;
+  if (k == null) return null;
+  keep("g" + who + stamp(), `Cadeau reçu chez ${who}`);
+  if (k >= 0 && BUGS[k] && !knows(k)) { Pet.s.zoo = ((Pet.s.zoo || 0) | 1 << k) >>> 0; return `${who} m'a offert une page de carnet : ${BUGS[k][0]} !`; }
+  earn(5);
+  return `${who} m'a offert un biscuit !`;
+}
+
+const DUEL_N = 5, MOUSE = BUGS.findIndex(B => B[0] === "Mulot");
+let duel = null;
+const duelName = () => visit.kind === "_trip" ? visit.peer : visit.guest.name;
+function duelRound(n, wait) {
+  const host = visit.kind === "_friend";
+  duel = Object.assign(duel || { me: 0, them: 0 }, { n, wait, t: 0, mine: null, theirs: null, show: 0, idle: 0, early: 0, host, peer: host ? visit.guest.id : visit.peerId });
+  if (host) send({ t: "duel", to: duel.peer, n, wait });
+}
+function duelStart() { if (!duel && together("duel", 3)) duelRound(1, rnd(1.5, 4)); }
+function duelTap() {
+  if (duel.mine != null || duel.show || duel.idle) return;
+  if (duel.t < duel.wait) { duel.early = 0.7; return; }
+  duel.mine = Math.round((duel.t - duel.wait) * 1000); send({ t: "tap", to: duel.peer, n: duel.n, ms: duel.mine });
+}
+function updateDuel(dt) {
+  if (!duel) return;
+  if (!visit || !TRIPS[visit.kind]) { duel = null; return; }
+  if (duel.host) visit.leave = Math.max(visit.leave, visit.t + 8); else visit.back = Math.max(visit.back, visit.t + 12);
+  if (duel.early > 0) duel.early -= dt;
+  if (duel.idle) { if ((duel.idle -= dt) <= 0) duel = null; return; }
+  if (duel.show) {
+    if ((duel.show -= dt) > 0) return;
+    duel.show = 0;
+    if (duel.n >= DUEL_N) {
+      const won = duel.me > duel.them, name = duelName();
+      earn(won ? 8 : 5); keep("d" + name, `Course à la souris avec ${name}`);
+      if (duel.host) V.say(won ? "J'ai gagné !" : duel.me === duel.them ? "Égalité !" : `Bravo, ${name} !`, 2.4);
+      duel = null;
+    } else if (duel.host) duelRound(duel.n + 1, rnd(1.5, 4));
+    else duel.idle = 6;
+    return;
+  }
+  duel.t += dt;
+  if (duel.mine == null && duel.t > duel.wait + 3) { duel.mine = 3000; send({ t: "tap", to: duel.peer, n: duel.n, ms: 3000 }); }
+  if (duel.mine != null && duel.theirs == null && duel.t > duel.wait + 8) duel.theirs = 3000;
+  if (duel.mine != null && duel.theirs != null) {
+    duel.won = Math.sign(duel.theirs - duel.mine);
+    if (duel.won >= 0) duel.me++;
+    if (duel.won <= 0) duel.them++;
+    duel.show = 1.8;
+  }
+}
+function drawDuel() {
+  const name = duelName(), go = duel.t >= duel.wait;
+  box(50, 58, 220, 112, "#1c1a26", "#ffe066");
+  text("Course à la souris", 160, 65, "#ffe066", "center", 11);
+  text(`${NAME} ${duel.me}  ·  ${duel.them} ${name}`, 160, 84, "#efeaff", "center");
+  text(`Manche ${duel.n}/${DUEL_N}`, 160, 156, "#8f88ab", "center", 8);
+  if (duel.show) text(duel.won > 0 ? `Gagné ! ${duel.mine} ms` : duel.won < 0 ? `${name} a été plus rapide !` : "Égalité !", 160, 116, "#7be08a", "center");
+  else if (duel.idle) text("…", 160, 116, "#8f88ab", "center");
+  else if (go && duel.mine == null) { drawBugAt(MOUSE, 160, 114, 4, false); text("Touchez !", 160, 138, "#ffe066", "center"); }
+  else if (go) text(`On attend ${name}…`, 160, 116, "#a79fc6", "center");
+  else text(duel.early > 0 ? "Pas encore !" : "Prêt… attendez la souris", 160, 116, "#a79fc6", "center");
+}
+
 const VISITS = {
   _trip(t) {
     const home = 64 + Pet.s.x + 96, park = home + 76, back = visit.back;
@@ -869,7 +1086,8 @@ const VISITS = {
       const m = visit.memo;
       if (m.includes("play")) earn(3);
       remember(visit.peer, visit.figs, visit.room, m, false);
-      visit.after = ["happy", 2.8, m.includes("play") ? "On a joué à la balle !" : m.includes("snack") ? "J'ai bien mangé là-bas !" : m.includes("pet") ? "On m'a fait des caresses !"
+      const present = takeGift();
+      visit.after = ["happy", present ? 3.6 : 2.8, present ? present : m.includes("duel") ? "On a fait la course à la souris !" : m.includes("play") ? "On a joué à la balle !" : m.includes("snack") ? "J'ai bien mangé là-bas !" : m.includes("pet") ? "On m'a fait des caresses !"
         : pick([`Je reviens de chez ${visit.peer} !`, `${visit.peer} te dit bonjour !`, "Quel beau voyage !"])];
     }
     return [back + 3.3, false];
@@ -900,7 +1118,7 @@ const VISITS = {
     if (V.at(7)) { G.text = pick(["Coucou !", "Je passais par là !", "Salut, toi !"]); G.textT = 2.6; V.cat("happy"); }
     if (V.at(20)) { G.text = pick(["C'est joli chez toi.", "On est bien, ici.", "Tu as de la chance !"]); G.textT = 2.8; }
     if (V.at(leave - 1.5)) { G.text = pick(["À bientôt !", "Je rentre. Merci !", "Viens me voir aussi !"]); G.textT = 2.6; V.cat("attention"); }
-    if (V.at(leave)) send({ t: "bye", to: G.id, memo: visit.memo });
+    if (V.at(leave)) send({ t: "bye", to: G.id, memo: visit.memo, gift: visit.gift });
     if (V.at(leave + 3)) {
       befriend(G.name); Pet.s.moo = clamp(Pet.s.moo + 8); remember(G.name, G.figs, Pet.s.room || 0, visit.memo, true);
       if ((day.guests || 0) < 3) { day.guests = (day.guests || 0) + 1; earn(5); }
@@ -1053,6 +1271,7 @@ function draw(now) {
 
   const DECORS = draw.decors || (draw.decors = Decor.rooms(DECOR_CHOICES));
   Decor.paint(g, DECORS[room] || DECORS[0], dim, night, (r, gr, b) => skyAt(night ? 0 : hourNow(), r, gr, b));
+  drawSky(DECORS[room] || DECORS[0], now);
   drawAndre();
   for (const m of s.marks) { g.fillStyle = "#3a2a26"; g.fillRect(64 + m.x + 40, FLOOR - 8, 22, 4); g.fillRect(64 + m.x + 44, FLOOR - 10, 14, 8); }
 
@@ -1112,6 +1331,7 @@ function draw(now) {
   }
 
   if (visit) drawVisit();
+  drawParty();
 
   if (s.bubble && !menu && !game) {
     g.font = "bold 9px ui-monospace, Menlo, monospace";
@@ -1141,7 +1361,7 @@ function draw(now) {
   } else if (game) {
     text(Games[game.type].hint, 160, BAR + 11, "#a79fc6", "center");
   } else if (visit && TRIPS[visit.kind]) {
-    if (guestReady()) ["Goûter à deux", "Jouer à la balle"].forEach((label, i) => { box(2 + i * 159, BAR + 3, 157, 26, "#3a3450", "#ffe066"); text(label, 2 + i * 159 + 78, BAR + 11, "#efeaff", "center"); });
+    if (guestReady()) ["Goûter", "Balle", "Cadeau", "Duel"].forEach((label, i) => { box(2 + i * 79.5, BAR + 3, 77, 26, "#3a3450", "#ffe066"); text(label, 2 + i * 79.5 + 38, BAR + 11, "#efeaff", "center"); });
     else text(visit.away ? (visit.called ? "Il arrive !" : "Touchez l'écran pour le rappeler") : visit.kind === "_friend" ? "Un copain est là" : "", 160, BAR + 11, "#a79fc6", "center");
   } else BUTTONS.forEach(([label, id], i) => {
     const on = (id === "lights" && s.lightsOff) || id === menu || (id === "play" && menu === "games");
@@ -1191,16 +1411,21 @@ function draw(now) {
     [["Attachement", s.bond, "#ff8fb1"], ["Éducation", s.disc, "#7fc8e8"]].forEach(([l, v, c], i) => {
       text(l, 44, 146 + i * 18, "#a79fc6"); g.fillStyle = "#3a3450"; g.fillRect(130, 147 + i * 18, 140, 8); g.fillStyle = c; g.fillRect(130, 147 + i * 18, 1.4 * v, 8);
     });
-    text("(touchez pour fermer)", 112, 184, "#544c73", "center");
+    const W = weather(); if (W) text(`Dehors : ${WX_NAMES[W]}${wx.temp != null && !window.testWeather ? ", " + wx.temp + "°" : ""}`, 276, 69, "#7fc8e8", "right");
+    box(38, 178, 70, 18, "#3a3450", "#544c73"); text("Fermer", 73, 183, "#a79fc6", "center");
+    box(114, 178, 76, 18, "#3a3450", "#a884ef"); text("Album", 152, 183, "#c9b3ff", "center");
     box(196, 178, 86, 18, "#3a3450", "#ffe066"); text("Boutique", 239, 183, "#ffe066", "center");
   }
   if (menu === "shop") drawShop();
   if (menu === "zoo") drawZoo();
   if (menu === "trips") drawTrips();
+  if (menu === "album") drawAlbum();
+  if (duel) drawDuel();
   if (canRoam() && myRooms().length > 1) {
     box(2, 86, 14, 26, "#3a3450", "#544c73"); text("<", 9, 94, "#efeaff", "center");
     box(304, 86, 14, 26, "#3a3450", "#544c73"); text(">", 311, 94, "#efeaff", "center");
   }
+  if (veiled()) drawVeil(now);
 }
 
 function frame(now) {
@@ -1215,7 +1440,7 @@ function frame(now) {
     Pet.tick(dt, speed);
     updateVisit(dt);
     updateCouch(dt);
-    updateRooms(dt); updateBugs(dt); updateAndre(dt); updateNet(dt); updatePal(dt);
+    updateRooms(dt); updateBugs(dt); updateAndre(dt); updateNet(dt); updatePal(dt); updateWeather(dt); updateParty(dt); updateDuel(dt);
     if (s.next && s.actT <= 0.05) { Pet.do(s.next, 1.6, "Fwoosh !"); s.next = null; }
   }
   animT += dt * 1000;
@@ -1227,7 +1452,7 @@ function frame(now) {
 
 const pos = e => ({ x: e.offsetX * 320 / cv.clientWidth, y: e.offsetY * 240 / cv.clientHeight });
 const onCat = p => { const cx = 64 + Pet.s.x + couch * (COUCH_X - Pet.s.x) + 96; return Math.abs(p.x - cx) < 60 && p.y > 50 && p.y < FLOOR; };
-cv.addEventListener("pointerdown", e => { pointer = pos(e); pointer.down = true; pointer.sx = pointer.x; pointer.sy = pointer.y; drag = 0; });
+cv.addEventListener("pointerdown", e => { wasVeiled = veiled(); wakeAt = performance.now(); pointer = pos(e); pointer.down = true; pointer.sx = pointer.x; pointer.sy = pointer.y; drag = 0; });
 cv.addEventListener("pointermove", e => {
   const p = pos(e), was = pointer; pointer = Object.assign(p, was ? { down: was.down, sx: was.sx, sy: was.sy } : {});
   if (was && was.down && onCat(p) && !menu && !game && !Pet.busy()) {
@@ -1239,9 +1464,10 @@ cv.addEventListener("pointerleave", () => { pointer = null; });
 cv.addEventListener("pointerup", e => {
   const p = pos(e), moved = pointer ? Math.hypot(p.x - pointer.sx, p.y - pointer.sy) : 0;
   if (pointer) pointer.down = false;
-  if (!Pet.s.powered || (moved > 8 && !game)) return;
+  if (!Pet.s.powered || (moved > 8 && !game) || wasVeiled) return;
   if (visit && TRIPS[visit.kind]) return tripTap(p);
-  if (menu === "info") { menu = p.x >= 192 && p.x < 288 && p.y >= 174 && p.y < 200 ? "shop" : null; return; }
+  if (menu === "info") { menu = p.y >= 174 && p.y < 200 ? (p.x >= 192 && p.x < 288 ? "shop" : p.x >= 112 && p.x < 192 ? "album" : null) : null; return; }
+  if (menu === "album") return albumTap(p);
   if (menu === "shop") return shopTap(p);
   if (menu === "zoo") return zooTap(p);
   if (menu === "trips") return tripsTap(p);
@@ -1327,6 +1553,28 @@ group("claude", CLAUDE, () => Pet.s.claude, v => Pet.claudeEvent(v));
 document.getElementById("power").onclick = e => { Pet.s.powered = !Pet.s.powered; e.target.textContent = Pet.s.powered ? "Branché" : "Débranché"; e.target.className = Pet.s.powered ? "on" : ""; };
 document.getElementById("embers").onclick = () => earn(500);
 document.getElementById("reset").onclick = () => { Pet.s = birth(); save(); group("claude", CLAUDE, () => Pet.s.claude, v => Pet.claudeEvent(v)); };
+{
+  const $ = id => document.getElementById(id), c = cfg();
+  const veil = () => { $("veil").className = cfg().veil ? "on" : ""; };
+  const city = () => { $("cityOut").textContent = cfg().lat == null ? "" : cfg().city; };
+  const dates = () => {
+    $("dates").innerHTML = "";
+    cfg().dates.forEach((e, i) => { const b = document.createElement("button"); b.textContent = `${e.n} · ${e.d}/${e.m}  ×`; b.onclick = () => { cfg().dates.splice(i, 1); dates(); save(); }; $("dates").appendChild(b); });
+  };
+  $("veil").onclick = () => { cfg().veil = !cfg().veil; veil(); save(); };
+  $("dAdd").onclick = () => { const n = $("dName").value.trim().slice(0, 12), d = +$("dDay").value, m = +$("dMonth").value; if (!n || !(d >= 1 && d <= 31) || !(m >= 1 && m <= 12) || cfg().dates.length >= 6) return; cfg().dates.push({ n, d, m }); $("dName").value = $("dDay").value = $("dMonth").value = ""; dates(); save(); };
+  $("cityGo").onclick = async () => {
+    const q = $("city").value.trim();
+    if (!q) { Object.assign(cfg(), { city: "", lat: null, lon: null }); wx.k = null; city(); return save(); }
+    try {
+      const r = (await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=" + encodeURIComponent(q))).json()).results;
+      if (!r || !r.length) { $("cityOut").textContent = "introuvable"; return; }
+      Object.assign(cfg(), { city: r[0].name, lat: Math.round(r[0].latitude * 100) / 100, lon: Math.round(r[0].longitude * 100) / 100 });
+      wx.t = 0; city(); save();
+    } catch (e) { $("cityOut").textContent = "pas de réseau"; }
+  };
+  $("city").value = c.city || ""; veil(); city(); dates();
+}
 Pet.do("attention", 2.6, pick(["Coucou ! Content de te voir.", "Bonjour ! Prêt pour aujourd'hui ?"]));
 window.Pet = Pet;
 document.title = NAME; document.getElementById("title").textContent = NAME + " : aperçu vivant";

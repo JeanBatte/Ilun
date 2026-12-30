@@ -37,8 +37,9 @@ void updateGlow(uint32_t now) {
   static uint32_t last = 0;
   if (now - last < 40) return;
   last = now;
+  if (veilOn) { int v = 10 + lroundf(8 * sinf(now / 1600.0f)); glow(v, v / 2, v / 6); return; }
   if (!setGlow || screenOff || pet.s.lightsOff) { glow(0, 0, 0); return; }
-  if (pet.claude == C_WORKING) glow(18, 6, 42);
+  if (pet.claude == C_WORKING) { float k = 0.35f + 0.65f * (0.5f + 0.5f * sinf(now / 700.0f)); glow(30 * k, 10 * k, 70 * k); }
   else if (pet.claude == C_WAITING) glow(56, 27, 0);
   else if (pet.claude == C_ERROR) glow(40, 10, 16);
   else glow(0, 0, 0);
@@ -95,10 +96,9 @@ void updateSd(uint32_t now) {
   last = now; sdBackup();
 }
 
-struct Packet { char magic[4]; uint8_t kind, stage, room, memo; uint8_t to[6]; char name[12], figs[2][12]; uint32_t sheet; uint16_t pal[16]; };
-enum : uint8_t { N_HELLO, N_ASK, N_YES, N_NO, N_BACK, N_BYE, N_IDLE = 255 };
+struct Packet { char magic[4]; uint8_t kind, stage, room, memo; uint8_t to[6]; char name[12], figs[2][12]; uint32_t sheet; uint16_t pal[16]; int8_t gift; uint8_t round; uint16_t num; };
+enum : uint8_t { N_HELLO, N_ASK, N_YES, N_NO, N_BACK, N_BYE, N_DUEL, N_TAP, N_IDLE = 255 };
 struct Pal { char name[13], figs[2][13]; uint8_t room, memo, host, seen, told; };
-const char *const FIGS[2] = {"Marine", "Ondine"};
 Pal pals[3] = {};
 uint8_t tripMac[6];
 uint32_t palAt = 0;
@@ -118,7 +118,7 @@ bool alive(const Peer &q) { return q.seen && millis() - q.seen < 60000; }
 int nearCount() { int n = 0; for (const Peer &q : peers) n += alive(q); return n; }
 bool canTrip() { return pet.has(I_CRATE) && canRoam(); }
 void onNow(const uint8_t *mac, const uint8_t *data, int len) {
-  if (len != sizeof(Packet) || memcmp(data, "ILN3", 4)) return;
+  if (len != sizeof(Packet) || memcmp(data, "ILN4", 4)) return;
   const Packet *p = (const Packet *)data;
   if (p->kind == N_HELLO) {
     Peer *slot = &peers[0];
@@ -128,9 +128,9 @@ void onNow(const uint8_t *mac, const uint8_t *data, int len) {
 }
 void nowSend(uint8_t kind, const uint8_t *to = EVERYONE) {
   Packet p = {};
-  memcpy(p.magic, "ILN3", 4); p.kind = kind; p.stage = pet.stage(); p.room = pet.s.room; p.memo = trip.memo; p.sheet = sheetId();
+  memcpy(p.magic, "ILN4", 4); p.kind = kind; p.stage = pet.stage(); p.room = pet.s.room; p.memo = trip.memo; p.sheet = sheetId(); p.gift = trip.gift; p.round = duel.n; p.num = duelNum;
   memcpy(p.to, to, 6); strncpy(p.name, myName, sizeof(p.name)); memcpy(p.pal, catPal, sizeof(p.pal));
-  for (int i = 0; i < 2; i++) strncpy(p.figs[i], FIGS[i], 12);
+  for (int i = 0; i < 2; i++) strncpy(p.figs[i], cfg.figs[i], 12);
   esp_now_send(EVERYONE, (const uint8_t *)&p, sizeof(p));
 }
 bool calm() { return pet.act != A_SLEEP && !pet.busy() && visit.kind == V_NONE && !pet.wantVisit && game.type == G_NONE && menu == M_NONE && !pet.s.lightsOff && couch == 0 && !wake; }
@@ -228,6 +228,9 @@ void updateFriends(uint32_t now) {
   if (trip.sendBye) { trip.sendBye = false; if (nowUp) nowSend(N_BYE, tripMac); }
   if (palAt && (int32_t)(now - palAt) >= 0 && calm()) { palAt = (now + random(1200000, 2400000)) | 1; palSay(); }
   if (trip.done) {
+    bool known = false;
+    for (const auto &f : friends) known |= !strcmp(f, trip.peer);
+    if (!known) keepMemo(trip.done == 2 ? K_GUEST : K_TRIP, 0, trip.peer);
     befriend(trip.peer); remember(trip.done == 2);
     pet.s.moo = clampf(pet.s.moo + (trip.done == 1 ? 10 : 8));
     if (trip.done == 1) { pet.s.bond = clampf(pet.s.bond + 1); if (trips < 3) { trips++; pet.earn(10); } }
@@ -242,7 +245,7 @@ void updateFriends(uint32_t now) {
     auto meet = [&]() {
       memcpy(tripMac, gotMac, 6); memcpy(trip.peer, got.name, 12); trip.peer[12] = 0;
       for (int i = 0; i < 2; i++) { memcpy(trip.figs[i], got.figs[i], 12); trip.figs[i][12] = 0; }
-      trip.memo = trip.sp = 0; trip.called = trip.sendBack = trip.sendBye = false; play(S_FRIEND);
+      trip.memo = trip.sp = 0; trip.gift = -2; duel.on = false; trip.called = trip.sendBack = trip.sendBye = false; play(S_FRIEND);
     };
     if (kind == N_ASK) {
       if (calm()) {
@@ -254,7 +257,11 @@ void updateFriends(uint32_t now) {
     } else if (kind == N_BACK) {
       if (from && visit.kind == V_FRIEND) trip.leave = min(trip.leave, max(visit.t + 0.05f, 6.5f));
     } else if (kind == N_BYE) {
-      if (from && visit.kind == V_TRIP) { trip.memo = got.memo; trip.back = min(trip.back, visit.t + 3.2f); }
+      if (from && visit.kind == V_TRIP) { trip.memo = got.memo; trip.gift = got.gift; trip.back = min(trip.back, visit.t + 3.2f); }
+    } else if (kind == N_DUEL) {
+      if (from && visit.kind == V_TRIP && trip.away) duelRound(got.round, got.num / 1000.0f);
+    } else if (kind == N_TAP) {
+      if (from && duel.on && got.round == duel.n) duel.theirs = got.num;
     } else if (asking.until && !memcmp(gotMac, asking.mac, 6)) {
       asking.until = 0;
       if (kind == N_YES && calm()) { meet(); trip.room = got.room; trip.back = 6.6f + STAY; pet.wantVisit = V_TRIP; }

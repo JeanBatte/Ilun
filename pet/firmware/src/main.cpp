@@ -5,6 +5,9 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#ifdef ILUN_LAB
+#include <HTTPClient.h>
+#endif
 #include <SPI.h>
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
@@ -52,7 +55,7 @@ XPT2046_Touchscreen touch(T_CS, T_IRQ);
 Preferences prefs;
 Pet pet;
 
-enum Menu : uint8_t { M_NONE, M_FOOD, M_GAMES, M_CARE, M_INFO, M_SHOP, M_WIFI, M_SET, M_ZOO, M_TRIPS } menu = M_NONE;
+enum Menu : uint8_t { M_NONE, M_FOOD, M_GAMES, M_CARE, M_INFO, M_SHOP, M_WIFI, M_SET, M_ZOO, M_TRIPS, M_ALBUM } menu = M_NONE;
 struct Fx { char kind; float x, y, t; } fx[8] = {};
 struct { bool down = false; int x = 0, y = 0; } finger;
 Act shown = A_COUNT;
@@ -207,8 +210,27 @@ const float LEFT = 56, RIGHT = 264, OUT_L = -60, OUT_R = 380;
 
 struct { bool on; float x; Act act; const char *text; float textT; } ian = {};
 struct { bool on, box, hide, away, same, called, sendBack, sendBye; float x, crate, textT, back, leave, spT0, spD; Act act; const char *text;
-         uint8_t stage, done, sp, memo, room; char peer[13], figs[2][13], line[52]; uint16_t pal[16]; } trip = {};
-enum : uint8_t { T_PET = 1, T_SNACK, T_PLAY };
+         uint8_t stage, done, sp, memo, room; int8_t gift; char peer[13], figs[2][13], line[52]; uint16_t pal[16]; } trip = {};
+enum : uint8_t { T_PET = 1, T_SNACK, T_PLAY, T_GIFT, T_DUEL };
+float sunUp = 8, sunDown = 17;
+enum : uint8_t { K_EMPTY, K_SNOW, K_FEAST, K_BDAY, K_MINE, K_ROOM, K_ITEM, K_TREASURE, K_PAGES, K_GREW, K_TRIP, K_GUEST, K_GIFT, K_DUEL };
+#ifdef ILUN_LAB
+enum : int8_t { WX_NONE = -1, WX_CLEAR, WX_CLOUD, WX_FOG, WX_RAIN, WX_SNOW, WX_STORM };
+const uint8_t ALBUM_N = 32;
+struct Cfg { char city[24]; float lat, lon; uint8_t located, veil, born[3]; char figs[2][13]; struct { char name[13]; uint8_t d, m; } dates[6]; } cfg = {};
+struct Memo { uint8_t kind, arg, d, m, y; char name[13]; } album[ALBUM_N] = {};
+struct Duel { bool on, host; uint8_t n, me, them; int8_t won; float wait, t, show, early, idle; int32_t mine, theirs; } duel = {};
+uint16_t duelNum = 0;
+bool veilOn = false;
+void keepMemo(uint8_t kind, uint8_t arg = 0, const char *name = "");
+const char *takeGift();
+void duelRound(uint8_t n, float wait);
+bool together(uint8_t k, float d);
+uint16_t wxTint(uint16_t c);
+#else
+inline void keepMemo(uint8_t, uint8_t = 0, const char * = "") {}
+inline uint16_t wxTint(uint16_t c) { return c; }
+#endif
 const float STAY = 180;
 bool isTrip() { return visit.kind == V_TRIP || visit.kind == V_FRIEND; }
 bool guestReady() { return visit.kind == V_FRIEND && trip.on && visit.t >= 6.4f && visit.t < trip.leave - 0.5f; }
@@ -480,7 +502,13 @@ void updateVisit(float dt) {
       if (at(back + 1.4f)) catDo(A_HAPPY);
       if (at(back + 3.2f)) {
         trip.done = 1;
-        if (trip.memo & (1 << T_PLAY)) { pet.earn(3); pet.say("On a joué à la balle !", 2.8f); }
+        const char *present = nullptr;
+#ifdef ILUN_LAB
+        present = takeGift();
+#endif
+        if (present) pet.say(present, 3.4f);
+        else if (trip.memo & (1 << T_DUEL)) pet.say("On a fait la course à la souris !", 2.8f);
+        else if (trip.memo & (1 << T_PLAY)) { pet.earn(3); pet.say("On a joué à la balle !", 2.8f); }
         else if (trip.memo & (1 << T_SNACK)) pet.say("J'ai bien mangé là-bas !", 2.8f);
         else if (trip.memo & (1 << T_PET)) pet.say("On m'a fait des caresses !", 2.8f);
         else { snprintf(trip.line, sizeof(trip.line), "Je reviens de chez %s !", trip.peer); pet.say(trip.line, 2.8f); }
@@ -718,10 +746,10 @@ void updateWifi() {
   }
   if (wifiState == WF_OFF) return;
   bool on = WiFi.status() == WL_CONNECTED;
-  if (on && !wifiUp) { configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org"); otaStart(); linkUdp.stop(); linkUdp.begin(LINK_PORT); }
+  if (on && !wifiUp) { configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org"); otaStart(); linkUdp.stop(); linkUdp.begin(LINK_PORT); wifiWeb.begin(); }
   wifiUp = on; wifiState = on ? WF_ON : WF_JOIN;
   if (!on) return;
-  ArduinoOTA.handle();
+  ArduinoOTA.handle(); wifiWeb.handleClient();
   for (int len; (len = linkUdp.parsePacket()) > 0;) {
     char line[24];
     int n = linkUdp.read(line, sizeof(line) - 1);
@@ -740,16 +768,16 @@ float hourNow() {
   localtime_r(&sec, &t);
   return t.tm_hour + t.tm_min / 60.0f;
 }
-float nightAmt(float h) { return h < 0 ? 0 : h < 6.5f || h >= 19 ? 1 : h < 8 ? (8 - h) / 1.5f : h < 17 ? 0 : (h - 17) / 2; }
+float nightAmt(float h) { return h < 0 ? 0 : h < sunUp - 1.5f || h >= sunDown + 2 ? 1 : h < sunUp ? (sunUp - h) / 1.5f : h < sunDown ? 0 : (h - sunDown) / 2; }
 uint16_t skyAt(float h, uint8_t r, uint8_t g, uint8_t b) {
-  if (h < 0) return rgb(r, g, b);
-  static const float KEY[8] = {0, 6.5f, 7.5f, 8.5f, 16.5f, 17.75f, 19, 24};
+  if (h < 0) return wxTint(rgb(r, g, b));
+  const float KEY[8] = {0, sunUp - 1.5f, sunUp - 0.5f, sunUp + 0.5f, sunDown - 0.5f, sunDown + 0.75f, sunDown + 2, 24};
   static const uint8_t KIND[8] = {0, 0, 1, 2, 2, 1, 0, 0};
   const uint8_t col[3][3] = {{20, 26, 58}, {240, 150, 110}, {r, g, b}};
   int i = 0; while (i < 6 && h >= KEY[i + 1]) i++;
   float u = constrain((h - KEY[i]) / (KEY[i + 1] - KEY[i]), 0.0f, 1.0f);
   const uint8_t *a = col[KIND[i]], *c = col[KIND[i + 1]];
-  return rgb(a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u);
+  return wxTint(rgb(a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u));
 }
 
 const uint8_t ROOM_TOTAL = 7, ROOMS_READY = 7;
@@ -803,12 +831,13 @@ void shopTap(int x, int y) {
     if (i >= ITEM_COUNT || pet.has(i) || !itemOpen(i) || s.embers < ITEM_PRICE[i]) return;
     s.embers -= ITEM_PRICE[i]; s.items |= 1 << i; pet.dirty = true;
     if (i == I_FLAP) roomT = 8;
+    keepMemo(K_ITEM, i);
     pet.go(A_HAPPY, 2.8f, ITEM_CHEER[i]);
     return;
   }
   i++;
   if (i >= ROOMS_READY || owns(i) || s.embers < ROOM_PRICE[i]) return;
-  s.embers -= ROOM_PRICE[i]; s.rooms |= 1 << i; pet.dirty = true;
+  s.embers -= ROOM_PRICE[i]; s.rooms |= 1 << i; pet.dirty = true; keepMemo(K_ROOM, i);
   pet.go(A_HAPPY, 2.4f, "Une nouvelle pièce !"); goRoom(i);
 }
 float slideX() { return slide; }
@@ -876,7 +905,12 @@ bool bugTap(int x, int y) {
   if (!bug.on || abs(x - (int)bug.x) > 24 || abs(y - (int)bugY()) > 24) return false;
   static char line[48];
   bool fresh = !(zoo & (1UL << bug.k)), rare = BUGS[bug.k].cat == 3;
-  if (fresh) { zoo |= 1UL << bug.k; prefs.putUInt("zoo2", zoo); }
+  if (fresh) {
+    zoo |= 1UL << bug.k; prefs.putUInt("zoo2", zoo);
+    int n = __builtin_popcount(zoo);
+    if (rare) keepMemo(K_TREASURE, bug.k);
+    if (n == 1 || n == 10 || n == 20 || n == (int)(sizeof(BUGS) / sizeof(BUGS[0]))) keepMemo(K_PAGES, n);
+  }
   pet.earn(rare ? (fresh ? 200 : 20) : fresh ? 25 : 3);
   addFx('h', bug.x, bugY() + 10, 1.2f);
   snprintf(line, sizeof(line), rare ? "Incroyable ! %s !" : fresh ? "Nouveau : %s !" : "%s ! Bien vu !", BUGS[bug.k].name);
@@ -1028,6 +1062,10 @@ void drawAndre(uint32_t now) {
   if (andre.textT > 0 && !slideDir) bubbleAt(andre.text, x, FLOOR - 50);
 }
 
+#ifdef ILUN_LAB
+#include "extras.h"
+#endif
+
 void drawScene(uint32_t now) {
   const Saved &s = pet.s;
   bool night = s.lightsOff, playing = game.type != G_NONE;
@@ -1036,6 +1074,20 @@ void drawScene(uint32_t now) {
   float hr = hourNow();
   float dim = night ? 1 : 0.62f * nightAmt(hr);
 #include "decor.h"
+#ifdef ILUN_LAB
+  static uint8_t zoneRoom = 255, zoneN = 0;
+  static int16_t zone[12][4];
+  if (room != zoneRoom) {
+    zoneRoom = room; zoneN = 0;
+    for (uint16_t i = 0; i < DECOR_N[room] && zoneN < 12; i++) {
+      Rc d;
+      memcpy_P(&d, &DECORS[room][i], sizeof(d));
+      if (d.mode != 1) continue;
+      zone[zoneN][0] = d.x; zone[zoneN][1] = max<int>(d.y, 19); zone[zoneN][2] = d.w; zone[zoneN][3] = min<int>(d.y + d.h, FLOOR) - zone[zoneN][1]; zoneN++;
+    }
+  }
+  drawSky(now, zone, zoneN); drawParty(false);
+#endif
   drawAndre(now);
   for (const Mark &m : pet.marks) if (m.t > 0) { rect(104 + m.x, FLOOR - 8, 22, 4, rgb(58, 42, 38)); rect(108 + m.x, FLOOR - 10, 14, 8, rgb(58, 42, 38)); }
 
@@ -1225,7 +1277,7 @@ void drawScene(uint32_t now) {
       text(MOVE_NAMES[i], 2 + i * 79 + 38, BAR + 12, lit ? INK : PAPER, 1);
     }
   } else if (isTrip()) {
-    if (guestReady()) for (int i = 0; i < 2; i++) { box(2 + i * 159, BAR + 3, 157, 26, BTN, YELLOW); text(i ? "Jouer à la balle" : "Goûter à deux", 2 + i * 159 + 78, BAR + 12, PAPER, 1); }
+    if (guestReady()) for (int i = 0; i < 4; i++) { static const char *const L[4] = {"Goûter", "Balle", "Cadeau", "Duel"}; box(2 + i * 79.5f, BAR + 3, 77, 26, BTN, YELLOW); text(L[i], 2 + i * 79.5f + 38, BAR + 12, PAPER, 1); }
     else text(trip.away ? (trip.called ? "Il arrive !" : "Touchez l'écran pour le rappeler") : visit.kind == V_FRIEND ? "Un copain est là" : "", 160, BAR + 12, MUTED, 1);
   } else if (playing) {
     text(GAME_HINTS[game.type], 160, BAR + 12, MUTED, 1);
@@ -1246,6 +1298,9 @@ void drawScene(uint32_t now) {
     text("Tsss !!", 272, 159 + dy, INK, 1);
   }
 
+#ifdef ILUN_LAB
+  drawParty(true);
+#endif
   if (menu == M_FOOD) {
     box(40, 148, 240, 54, INK, LILAC);
     for (int i = 0; i < FOOD_COUNT; i++) {
@@ -1281,9 +1336,17 @@ void drawScene(uint32_t now) {
     for (int i = 0; i < n; i++) text(words[i], 52 + (i % 2) * 118, 97 + (i / 2) * 13, PAPER);
     text("Complicité du jour", 44, 142, MUTED); rect(160, 143, 110, 8, BTN); rect(160, 143, 1.1f * pet.today, 8, PINK);
     text("Education", 44, 162, MUTED); rect(130, 163, 140, 8, BTN); rect(130, 163, 1.4f * s.disc, 8, BLUE);
+#ifdef ILUN_LAB
+    box(36, 178, 52, 18, BTN, wifiState == WF_ON ? GREEN : EDGE); text("Wi-Fi", 62, 183, wifiState == WF_ON ? GREEN : PAPER, 1);
+    box(92, 178, 66, 18, BTN, EDGE); text("Réglages", 125, 183, PAPER, 1);
+    box(162, 178, 56, 18, BTN, LILAC); text("Album", 190, 183, LILAC, 1);
+    box(222, 178, 62, 18, BTN, YELLOW); text("Boutique", 253, 183, YELLOW, 1);
+    if (weather() >= 0) { static const char *const WXN[6] = {"ciel dégagé", "nuages", "brouillard", "pluie", "neige", "orage"}; if (testWx < 0) snprintf(line, sizeof(line), "Dehors : %s, %d°", WXN[weather()], wxTemp); else snprintf(line, sizeof(line), "Dehors : %s", WXN[weather()]); text(line, 276, 67, BLUE, 2); }
+#else
     box(38, 178, 60, 18, BTN, wifiState == WF_ON ? GREEN : EDGE); text("Wi-Fi", 68, 183, wifiState == WF_ON ? GREEN : PAPER, 1);
     box(104, 178, 86, 18, BTN, EDGE); text("Réglages", 147, 183, PAPER, 1);
     box(196, 178, 86, 18, BTN, YELLOW); text("Boutique", 239, 183, YELLOW, 1);
+#endif
   }
   if (menu == M_WIFI) {
     box(30, 24, 260, 176, INK, LILAC);
@@ -1318,6 +1381,8 @@ void drawScene(uint32_t now) {
     text("Horloge en haut de l'écran", 44, 124, PAPER);
     box(232, 118, 44, 20, BTN, setClock ? GREEN : EDGE); text(setClock ? "oui" : "non", 254, 124, setClock ? GREEN : MUTED, 1);
 #ifdef ILUN_LAB
+    text("Veilleuse la nuit", 44, 103, PAPER);
+    box(232, 98, 44, 16, BTN, cfg.veil ? GREEN : EDGE); text(cfg.veil ? "oui" : "non", 254, 102, cfg.veil ? GREEN : MUTED, 1);
     box(214, 49, 62, 15, BTN, setAuto ? GREEN : EDGE); text(setAuto ? "auto : oui" : "auto : non", 245, 53, setAuto ? GREEN : MUTED, 1);
     char v[2] = {(char)('0' + setVol), 0};
     text("Son", 44, 148, PAPER);
@@ -1384,6 +1449,10 @@ void drawScene(uint32_t now) {
     box(2, 86, 14, 26, BTN, EDGE); text("<", 9, 95, PAPER, 1);
     box(304, 86, 14, 26, BTN, EDGE); text(">", 311, 95, PAPER, 1);
   }
+#ifdef ILUN_LAB
+  if (menu == M_ALBUM) drawAlbum();
+  if (duel.on) drawDuel();
+#endif
 }
 
 void render(uint32_t now) {
@@ -1403,24 +1472,46 @@ void tripStroke(int x, int y) {
   else if (!trip.hide && onCat(x, y)) { catDo(A_PURR); addFx('h', 160 + pet.x, 96, 1.2f); }
 }
 void tripTap(int x, int y) {
+#ifdef ILUN_LAB
+  if (duel.on && visit.kind == V_TRIP) return duelTap();
+#endif
   if (visit.kind == V_TRIP) { if (trip.away && trip.back > visit.t + 3.4f) { trip.back = visit.t + 3.4f; trip.called = trip.sendBack = true; } return; }
+#ifdef ILUN_LAB
+  if (duel.on) return duelTap();
+#endif
   if (y < BAR || !guestReady()) return;
-  if (x < 160) { if (together(T_SNACK, 5)) pet.say("Bon appétit !", 2); }
-  else if (together(T_PLAY, 7)) pet.say("Attrape !", 2);
+  int i = (x - 2) / 80;
+  if (i <= 0) { if (together(T_SNACK, 5)) pet.say("Bon appétit !", 2); }
+  else if (i == 1) { if (together(T_PLAY, 7)) pet.say("Attrape !", 2); }
+#ifdef ILUN_LAB
+  else if (i == 2) giveGift();
+  else duelStart();
+#endif
 }
 
 void tap(int x, int y) {
+#ifdef ILUN_LAB
+  if (swallow) { swallow = 0; return; }
+  if (menu == M_ALBUM) return albumTap(x, y);
+#endif
   if (isTrip()) return tripTap(x, y);
   if (menu == M_ZOO) return zooTap(x);
 #ifdef ILUN_LAB
   if (menu == M_TRIPS) return tripsTap(x, y);
 #endif
+#ifdef ILUN_LAB
+  if (menu == M_INFO) { menu = y >= 174 && y < 200 && x >= 32 && x < 288 ? (x >= 220 ? M_SHOP : x >= 160 ? M_ALBUM : x >= 90 ? M_SET : M_WIFI) : M_NONE; return; }
+#else
   if (menu == M_INFO) { menu = y >= 174 && y < 200 ? (x >= 193 && x < 288 ? M_SHOP : x >= 101 && x < 193 ? M_SET : x >= 34 && x < 101 ? M_WIFI : M_NONE) : M_NONE; return; }
+#endif
   if (menu == M_SET) {
     if (y >= 62 && y < 100 && x >= 40 && x < 100) setBright(setLum - 1);
     else if (y >= 62 && y < 100 && x >= 220 && x < 280) setBright(setLum + 1);
     else if (y >= 62 && y < 100 && x >= 100 && x < 220) setBright(1 + (x - 104) / 23);
-    else if (y >= 112 && y < 140 && x >= 40 && x < 280) { setClock = !setClock; prefs.putBool("clock", setClock); }
+#ifdef ILUN_LAB
+    else if (y >= 96 && y < 115 && x >= 40 && x < 280) { cfg.veil = !cfg.veil; saveCfg(); }
+#endif
+    else if (y >= 115 && y < 140 && x >= 40 && x < 280) { setClock = !setClock; prefs.putBool("clock", setClock); }
 #ifdef ILUN_LAB
     else if (y >= 44 && y < 62 && x >= 205 && x < 285) { setAuto = !setAuto; prefs.putBool("auto", setAuto); }
     else if (y >= 140 && y < 161 && x >= 40 && x < 280) { setVol = (setVol + 1) % 4; prefs.putUChar("vol", setVol); play(S_HAPPY); }
@@ -1502,6 +1593,7 @@ void handleLine(const char *line, Print &out) {
   if (!strcmp(line, "PING")) out.println("PONG ilun 5");
 #ifdef ILUN_LAB
   else if (!strcmp(line, "LDR")) out.println((int)ldr);
+  else if (extrasLine(line, out)) {}
   else if (!strncmp(line, "NAME ", 5) && line[5]) { strlcpy(myName, line + 5, sizeof(myName)); prefs.putString("name", myName); out.println("OK"); }
 #endif
   else if (!strncmp(line, "C:", 2)) {
@@ -1579,7 +1671,7 @@ void setup() {
   load();
   loadSettings();
 #ifdef ILUN_LAB
-  labSetup();
+  labSetup(); extrasSetup();
 #endif
   wifiJoin();
   pet.wake();
@@ -1616,8 +1708,9 @@ void loop() {
 
   int bl = pet.s.lightsOff ? min<int>(70, LUM[setLum]) : LUM[setLum];
 #ifdef ILUN_LAB
-  labLoop(now);
+  labLoop(now); extrasLoop(now, dt);
   if (screenOff) bl = 0;
+  else if (veilOn) bl = min(bl, 5);
   else if (setAuto && roomDark) bl = min<int>(DARK_LUM, bl);
 #endif
   static int blWas = -1;

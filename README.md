@@ -29,6 +29,7 @@ Working and tried, on the prototype or in the simulator:
 - the garden notebook: small creatures pass through the garden, catch them with a tap
 - visits between two simulators on the neighbours page (`duo.html`): travel, recall, stroking the visitor, shared snack, ball game
 - memories: a companion remembers its friends, their family and the place it saw, and brings them up later on its own
+- in the simulator: real weather outside the windows, seasons in the garden and in the length of the day, birthdays and a few feast days, an album of good moments, a night light mode, and two more things to do with a visitor: a gift and a five round reaction game played on both screens
 
 ### Waiting for tests
 
@@ -38,6 +39,8 @@ Written and installed on the prototype, but not yet seen working on real hardwar
 - the shop objects, the garden notebook and its resident on the device screen (the prototype has not unlocked them yet)
 - sounds on the speaker connector
 - backup of the companion to a microSD card
+- weather, seasons, birthdays, the album and the night light on the device, and the settings page served by the device
+- the gift and the two player game between two devices (needs a second board)
 
 ### To do
 
@@ -48,7 +51,7 @@ Good places to start if you want to contribute:
 - loading a companion designed in the creator onto a device (today the firmware ships with one built-in character)
 - accounts, so a companion follows you between browsers and devices
 - English and other languages for the on-screen text
-- a printable case
+- a printable case (a first design exists, not yet printed)
 
 Design rules that shaped everything:
 
@@ -70,6 +73,10 @@ This is a working prototype built for one household. It is shared so that anyone
 | Garden | Small creatures pass through the garden from time to time. Tap one before it leaves and it joins a field notebook to complete, with a few very rare finds. Which ones is for you to discover |
 | Family | A second cat and two human characters drop by for short scenes, at least once every 30 to 60 minutes awake |
 | Friends | With the travel crate, a companion can travel to a nearby device, stay a few minutes and come back. The host can stroke the visitor, share a snack or play ball with it. Both keep memories of the visit and bring them up later on their own |
+| Outside | With a town set in the settings, the windows and the garden show the real weather, and the companion comments on it. The garden and the length of the day follow the seasons. |
+| Dates | Birthdays entered in the settings, and a few feast days, are celebrated on the day. |
+| Album | A page that keeps the good moments: new rooms, first meetings, finds in the garden. |
+| Night light | An option that dims the screen at night and lets the back LED breathe slowly. A touch wakes the screen. |
 | Claude Code | The companion shows when Claude is working, waiting for you or done, with speech bubbles and a coloured glow on the back LED |
 | Connectivity | Wi-Fi setup from a captive portal or over Bluetooth, time from NTP, over-the-air firmware updates |
 
@@ -132,6 +139,12 @@ The `lab` and `lab_wifi` environments are the main build. On top of the light bu
 
 The first four have been tested on the prototype. See [Where things stand](#where-things-stand) for the rest.
 
+### Settings page
+
+Once the board is on your Wi-Fi, open `http://ilun.local` from a phone or a computer on the same network. Android phones often cannot find `.local` names: use the board's IP address instead. The page sets the companion's name, the names of its two humans, the town used for the weather, birthdays and the night light. Nothing is protected by a password, so keep the board on a network you trust.
+
+The town is turned into coordinates by your browser and stored rounded to two decimals. The board then asks [Open-Meteo](https://open-meteo.com/) for the current weather every half hour. No town, no request.
+
 ### Visits between devices
 
 Each device broadcasts a short hello every 15 seconds with its companion's name. A companion that owns the travel crate can ask a neighbour for a visit, either on its own or from the Trips panel behind the crate button. The neighbour accepts if it is free, and declines politely if it is asleep, playing or busy.
@@ -173,6 +186,7 @@ The protocol is one text line per message, identical over serial (115200 baud) a
 | `C:error` | Something needs attention |
 | `C:idle` | Nothing in progress |
 | `NAME Mochi` | Full build: sets the name shown to other devices |
+| `WX 3`, `SEASON 0`, `DATE 25 12` | Full build: force the weather (0 clear to 5 storm), the season (0 winter to 3 autumn) or the day, to try them out. `WX -1`, `SEASON -1` and `DATE 0` go back to normal |
 
 Anything able to send these lines can drive the companion, so the link is easy to adapt to other tools.
 
