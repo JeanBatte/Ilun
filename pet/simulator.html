@@ -924,14 +924,14 @@ function updateWeather(dt) {
 }
 function drawSky(rects, now) {
   const k = weather(), se = season(), garden = (Pet.s.room || 0) === GARDEN, T = now / 1000;
-  const zones = garden ? [[0, 0, 320, FLOOR]] : rects.filter(r => r[7] === 1);
-  if (k && k !== "clear") for (const [x, y, w, h] of zones) {
+  const zones = (garden ? [[0, 0, 320, FLOOR]] : rects.filter(r => r[7] === 1)).map(([x, y, w, h]) => [x, Math.max(y, 19), w, Math.min(y + h, FLOOR) - Math.max(y, 19)]);
+  if (k && k !== "clear") for (const [zi, [x, y, w, h]] of zones.entries()) {
     g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
     if (k === "fog") { g.fillStyle = "rgba(200,204,214,0.5)"; g.fillRect(x, y, w, h); }
     else { g.fillStyle = `rgba(120,124,140,${garden ? 0.14 : 0.45})`; g.fillRect(x, y, w, h); }
-    const n = Math.max(3, Math.round(w * h / (garden ? 1400 : 420)));
-    if (k === "rain" || k === "storm") { g.fillStyle = "#9cc4ea"; for (let i = 0; i < n; i++) g.fillRect(x + (i * 53.7) % w, y + (T * 190 + i * 37.3) % (h + 8) - 8, 1, 5); }
-    if (k === "snow") { g.fillStyle = "#ffffff"; for (let i = 0; i < n; i++) g.fillRect(x + ((i * 53.7 + Math.sin(T + i) * 5) % w + w) % w, y + (T * 22 + i * 29.3) % h, 2, 2); }
+    const n = Math.max(4, Math.round(w * h / (garden ? 1400 : 200)));
+    if (k === "rain" || k === "storm") { g.fillStyle = "#9cc4ea"; for (let i = 0; i < n; i++) { const rx = Math.floor(x + 2 + (i * 0.618 * w + zi * 7) % (w - 2)), ry = Math.floor(y + (T * 190 + i * 37.3 + zi * 13) % (h + 8) - 8); g.fillRect(rx, ry, 1, 2); g.fillRect(rx - 1, ry + 2, 1, 2); g.fillRect(rx - 2, ry + 4, 1, 2); } }
+    if (k === "snow") { g.fillStyle = "#ffffff"; for (let i = 0; i < n; i++) g.fillRect(Math.floor(x + ((i * 0.618 * w + zi * 7 + Math.sin(T + i) * 3) % w + w) % w), Math.floor(y + (T * 22 + i * 29.3 + zi * 11) % h), 2, 2); }
     if (k === "storm" && Math.floor(T / 0.12) % 67 === 0) { g.fillStyle = "rgba(255,255,255,0.7)"; g.fillRect(x, y, w, h); }
     g.restore();
   }
