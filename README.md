@@ -31,7 +31,7 @@ This is a working prototype built for one household. It is shared so that anyone
 | Shop | Besides rooms, five objects that each make life easier: a travel crate, a litter box, a toy, a kibble robot and a cat flap |
 | Garden | Small creatures pass through the garden from time to time. Tap one before it leaves and it joins a field notebook to complete, with a few very rare finds. Which ones is for you to discover |
 | Family | A second cat and two human characters drop by for short scenes, at least once every 30 to 60 minutes awake |
-| Friends | With the travel crate, a companion can travel to a nearby device, spend a moment there and come back; both keep a list of friends met |
+| Friends | With the travel crate, a companion can travel to a nearby device, stay a few minutes and come back. The host can stroke the visitor, share a snack or play ball with it. Both keep memories of the visit and bring them up later on their own |
 | Claude Code | The companion shows when Claude is working, waiting for you or done, with speech bubbles and a coloured glow on the back LED |
 | Connectivity | Wi-Fi setup from a captive portal or over Bluetooth, time from NTP, over-the-air firmware updates |
 
@@ -93,7 +93,11 @@ The first four have been tested on the prototype. Sounds, microSD backup and vis
 
 Each device broadcasts a short hello every 15 seconds with its companion's name. A companion that owns the travel crate can ask a neighbour for a visit, either on its own or from the Trips panel behind the crate button. The neighbour accepts if it is free, and declines politely if it is asleep, playing or busy.
 
-The traveller then leaves its own screen in the crate, appears on the other one for about 40 seconds, and comes home. The request carries the traveller's life stage and its 16 colour palette, so the host draws it with its true colours when both devices run the same species. With different species the host falls back to a stand-in, because a device only stores the artwork of its own companion.
+The traveller then leaves its own screen in the crate, appears on the other one for about three minutes, and comes home. Touching the traveller's empty screen calls it back early. Coming home never depends on the other device: the return is timed locally, so a companion cannot get lost.
+
+While the visitor is there, the host's button bar offers a shared snack and a ball game, and stroking the visitor makes it purr. When the visitor leaves, the host tells the other device what happened, and the traveller comes home talking about it.
+
+Each companion remembers its last few friends: their name, the names of their family, the room where they met, what they did together and how many times they have met. From time to time it brings one of these memories up on its own, mentions the place it saw, or asks whether it can go back. The request carries the traveller's life stage and its 16 colour palette, together with the names of its family, so the host draws it with its true colours when both devices run the same species. With different species the host falls back to a stand-in, because a device only stores the artwork of its own companion.
 
 Both devices must be on the same Wi-Fi channel, which in practice means the same network. The device name is set with the `NAME` message of the link protocol.
 
