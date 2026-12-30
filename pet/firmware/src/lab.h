@@ -39,8 +39,8 @@ void updateGlow(uint32_t now) {
   last = now;
   if (veilOn) { int v = 10 + lroundf(8 * sinf(now / 1600.0f)); glow(v, v / 2, v / 6); return; }
   if (!setGlow || screenOff || pet.s.lightsOff) { glow(0, 0, 0); return; }
-  if (pet.claude == C_WORKING) { float k = 0.35f + 0.65f * (0.5f + 0.5f * sinf(now / 700.0f)); glow(30 * k, 10 * k, 70 * k); }
-  else if (pet.claude == C_WAITING) glow(56, 27, 0);
+  if (pet.claude == C_WORKING) { float k = 0.35f + 0.65f * (0.5f + 0.5f * sinf(now / 350.0f)); glow(30 * k, 10 * k, 70 * k); }
+  else if (pet.claude == C_WAITING) { if ((now / 450) % 2) glow(0, 0, 0); else glow(56, 27, 0); }
   else if (pet.claude == C_ERROR) glow(40, 10, 16);
   else glow(0, 0, 0);
 }

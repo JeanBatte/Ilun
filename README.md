@@ -77,7 +77,7 @@ This is a working prototype built for one household. It is shared so that anyone
 | Dates | Birthdays entered in the settings, and a few feast days, are celebrated on the day. |
 | Album | A page that keeps the good moments: new rooms, first meetings, finds in the garden. |
 | Night light | An option that dims the screen at night and lets the back LED breathe slowly. A touch wakes the screen. |
-| Claude Code | The companion shows when Claude is working, waiting for you or done, with speech bubbles and a coloured glow on the back LED |
+| Claude Code | The companion shows when Claude is working, waiting for you or done, with speech bubbles and a glow on the back LED: a violet pulse while Claude works, an amber blink while it waits for you |
 | Connectivity | Wi-Fi setup from a captive portal or over Bluetooth, time from NTP, over-the-air firmware updates |
 
 ## Hardware
