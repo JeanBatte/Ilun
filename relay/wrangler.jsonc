@@ -2,6 +2,6 @@
   "name": "ilun-relay",
   "main": "src/index.js",
   "compatibility_date": "2026-06-01",
-  "durable_objects": { "bindings": [{ "name": "PET", "class_name": "Pet" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Pet"] }]
+  "durable_objects": { "bindings": [{ "name": "PET", "class_name": "Pet" }, { "name": "TRIP", "class_name": "Trip" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Pet"] }, { "tag": "v2", "new_sqlite_classes": ["Trip"] }]
 }

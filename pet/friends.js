@@ -49,5 +49,5 @@ const Friends = (() => {
     open();
     return { code: p.code, send: m => { if (ready) ws.send(JSON.stringify(m)); }, close: () => { shut = true; if (ws) ws.close(); } };
   }
-  return { pass, profile, call, join, sync, leave, link };
+  return { relay: RELAY, pass, profile, call, join, sync, leave, link, forget: id => localStorage.removeItem(slot(id)), keep: (id, p, name) => localStorage.setItem(slot(id), JSON.stringify({ code: p.code, key: p.key, name })) };
 })();

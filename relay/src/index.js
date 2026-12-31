@@ -4,6 +4,7 @@ const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const KINDS = new Set(["hello", "ask", "yes", "no", "back", "bye", "duel", "tap"]);
 const STAGES = ["baby", "young", "adult", "elder"];
 const FIELDS = ["t", "look", "room", "memo", "gift", "n", "wait", "ms"];
+const TRIP_DAYS = 30, MAX_BOX = 250000;
 const MAX_FRIENDS = 20, MAX_CARDS = 20, CARD_DAYS = 7, IDLE_DAYS = 180, DAY = 86400000;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS", "Access-Control-Allow-Headers": "Authorization,Content-Type", "Access-Control-Max-Age": "86400" };
 
@@ -13,6 +14,8 @@ const validCode = code => typeof code === "string" && code.length === 8 && [...c
 const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
 const digest = async text => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 const random = n => crypto.getRandomValues(new Uint8Array(n));
+const validTrip = id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
+const validWho = who => typeof who === "string" && /^[0-9a-f]{24,64}$/.test(who);
 const newCode = () => [...random(8)].map(b => LETTERS[b & 31]).join("");
 
 function cleanName(value) {
@@ -220,6 +223,47 @@ export class Pet extends DurableObject {
   webSocketError() {}
 }
 
+export class Trip extends DurableObject {
+  async trip() { return (await this.ctx.storage.get("trip")) || null; }
+  async leave(box) {
+    if (await this.trip()) return false;
+    await this.ctx.storage.put("trip", { state: "waiting", box, at: Date.now() });
+    await this.ctx.storage.setAlarm(Date.now() + TRIP_DAYS * DAY);
+    return true;
+  }
+  async take(who) {
+    const trip = await this.trip();
+    if (!trip) return { state: "none" };
+    if (trip.state === "waiting") {
+      await this.ctx.storage.put("trip", { ...trip, state: "taken", taker: who });
+      await this.ctx.storage.setAlarm(Date.now() + TRIP_DAYS * DAY);
+      return { state: "taken", box: trip.box };
+    }
+    if (trip.state === "taken" && trip.taker === who) return { state: "taken", box: trip.box };
+    return { state: "gone" };
+  }
+  async done(who) {
+    const trip = await this.trip();
+    if (!trip) return { state: "none" };
+    if (trip.state === "taken" && trip.taker === who) {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.put("trip", { state: "gone", at: Date.now() });
+      return { state: "gone" };
+    }
+    return { state: trip.state === "gone" ? "gone" : "busy" };
+  }
+  async state() {
+    const trip = await this.trip();
+    return { state: trip ? trip.state : "none" };
+  }
+  async alarm() {
+    const trip = await this.trip();
+    if (!trip) return;
+    if (trip.state === "waiting") return this.ctx.storage.deleteAll();
+    if (trip.state === "taken") await this.ctx.storage.put("trip", { state: "gone", at: Date.now() });
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -228,7 +272,7 @@ export default {
     let body = {};
     if (request.method === "POST") {
       const text = await request.text();
-      if (text.length > 3000) return fail(413, "size");
+      if (text.length > (parts[0] === "trip" ? MAX_BOX + 200 : 3000)) return fail(413, "size");
       try { body = text ? JSON.parse(text) : {}; } catch (e) { return fail(400, "json"); }
     }
     if (!parts.length) return json({ service: "ilun-relay" });
@@ -238,6 +282,20 @@ export default {
         if (secret) return json({ code, key: secret });
       }
       return fail(503, "retry");
+    }
+    if (parts[0] === "trip") {
+      if (!validTrip(parts[1]) || parts.length > 3) return fail(404, "route");
+      const trip = env.TRIP.get(env.TRIP.idFromName(parts[1]));
+      if (request.method === "GET" && parts.length === 2) return json(await trip.state());
+      if (request.method !== "POST" || parts.length !== 3) return fail(404, "route");
+      if (parts[2] === "leave") {
+        if (typeof body.box !== "string" || !body.box || body.box.length > MAX_BOX) return fail(400, "box");
+        return await trip.leave(body.box) ? json({ state: "waiting" }) : fail(409, "taken");
+      }
+      if (!validWho(body.who)) return fail(400, "who");
+      if (parts[2] === "take") return json(await trip.take(body.who));
+      if (parts[2] === "done") return json(await trip.done(body.who));
+      return fail(404, "route");
     }
     if (parts[0] !== "p" || !validCode(parts[1]) || parts.length !== 3) return fail(404, "route");
     if (parts[2] === "ws" && request.method === "GET") return stub(parts[1]).fetch(request);

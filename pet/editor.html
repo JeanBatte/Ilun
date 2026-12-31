@@ -63,6 +63,7 @@
 const cv = document.getElementById("lcd"), g = cv.getContext("2d");
 g.imageSmoothingEnabled = false;
 let me = Companions.find(new URLSearchParams(location.search).get("c"));
+if (me && me.place === "away") location.replace("index.html");
 if (!me) { me = Companions.create(); me.character.name = "Nouveau"; Companions.save(me); history.replaceState(null, "", "?c=" + me.id); }
 const PAL_JSON = JSON.stringify(Character.PAL);
 let pal = me.character.pal || JSON.parse(PAL_JSON), noteT = 0;

@@ -97,8 +97,9 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const WORDS = { net: "Le service ne répond pas. Vérifiez la connexion et réessayez.", unknown: "Ce code ne correspond à aucun compagnon.", code: "Ce code n'est pas valable. Il fait huit caractères.", full: "Votre liste d'amis est pleine (vingt amis).", theirs: "La liste d'amis de ce compagnon est pleine.", slow: "Doucement ! Réessayez dans une minute.", key: "Cette carte d'ami n'existe plus. Vous pouvez en créer une nouvelle.", none: "Cette demande n'existe plus." };
 const say = (t, bad) => { $("note").textContent = t; $("note").style.color = bad ? "#ffb08a" : ""; };
 const tidy = v => v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-const all = Companions.all();
-let me = Companions.find(new URLSearchParams(location.search).get("c")) || all[0], timer = 0;
+const all = Companions.home();
+let me = all.find(c => c.id === new URLSearchParams(location.search).get("c")) || all[0], timer = 0;
+if (!me) location.replace("index.html");
 
 async function face(cv, look) {
   const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;

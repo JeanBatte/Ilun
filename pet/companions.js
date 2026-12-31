@@ -48,6 +48,14 @@ const Companions = (() => {
       d.companions.push(c); write(d);
       return c;
     },
+    adopt(box) {
+      const d = read(), taken = d.companions.some(c => c.id === box.id) || !/^[a-z0-9]{1,16}$/.test(box.id || "");
+      const c = { id: taken ? Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36) : box.id, character: copy(box.character || Character.DEFAULT), decor: copy(box.decor || {}), place: "app" };
+      d.companions.push(c); write(d);
+      if (box.life) localStorage.setItem(lifeKey(c.id), JSON.stringify(box.life));
+      return c;
+    },
+    home: () => read().companions.filter(c => c.place !== "away"),
     save(c) { const d = read(), i = d.companions.findIndex(x => x.id === c.id); if (i >= 0) { d.companions[i] = c; write(d); } },
     remove(id) { const d = read(); d.companions = d.companions.filter(c => c.id !== id); write(d); localStorage.removeItem(lifeKey(id)); },
     life(id) { try { return JSON.parse(localStorage.getItem(lifeKey(id))); } catch (e) { return null; } },

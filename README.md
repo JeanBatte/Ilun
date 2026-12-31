@@ -44,6 +44,7 @@ Written and installed on the prototype, but not yet seen working on real hardwar
 - several remembered Wi-Fi networks, and birthday reminders ahead of the day
 - the Android and Windows apps: the Android one installs and runs the creator, the rest is untested
 - friends at a distance: tried between two simulators through the relay, not yet between two phones
+- travelling between screens: tried between two browser profiles on one computer, not yet between a phone and a computer
 - the gift and the two player game between two devices (needs a second board)
 
 ### To do
@@ -222,6 +223,12 @@ npm run windows
 
 `npm run desktop` opens the desktop app without packaging it. The Android project is generated in `app/android` and is not tracked.
 
+## Travelling between screens
+
+A companion lives in one place at a time. To take it from a phone to a computer, or back, you make it travel: on the home page, "Faire voyager" packs its whole life (look, family, house, age, memories, settings and friend card) and shows a twelve character ticket. Entering the ticket on the other screen makes the companion arrive there and carry on where it left off. Its old home shows an empty room until then, and you can call it back as long as nobody has welcomed it.
+
+The suitcase goes through the relay, encrypted in the browser with a key derived from the ticket, so the relay stores it without being able to read it. The relay hands it to one taker only and erases it on arrival; an unclaimed suitcase is erased after thirty days and the companion is back where it started. Travelling to and from the device is not there yet.
+
 ## Friends at a distance
 
 Two companions can be friends without being on the same network. Each companion gets a friend card with an eight character code. You give the code to someone you know, they enter it, and both sides accept. There is no directory and no search, so nobody finds you by chance.
@@ -241,7 +248,7 @@ Then put its address in `RELAY` at the top of `pet/friends.js`. Friends work in 
 
 ## The website
 
-The site is static: no build step, no server code, and everything is stored in the browser's local storage. Only the optional friends go through the relay.
+The site is static: no build step, no server code, and everything is stored in the browser's local storage. Only the optional friends and travels go through the relay.
 
 ```bash
 python3 -m http.server 8765 --directory pet
@@ -256,6 +263,7 @@ Then open `http://localhost:8765`.
 | `duo.html` | Two simulators side by side that talk to each other like two neighbouring devices, to try visits without hardware |
 | `editor.html` | The creator: species, colours, markings, the two human characters, the second companion, room colours and furniture. Changes save as you go and an Apply button confirms them |
 | `friends.html` | Friend cards, requests and the list of friends |
+| `travel.js` | Packs, encrypts and moves a companion from one screen to another |
 | `privacy.html` | What stays on your side and what goes online |
 
 Seven species are available: cat, dog, rabbit, mouse, bird, iguana and spider.

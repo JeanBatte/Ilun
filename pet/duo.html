@@ -24,7 +24,7 @@
 <script src="editor/character.js"></script>
 <script src="companions.js"></script>
 <script>
-const all = Companions.all(), pair = [all[0], all[1] || all[0]];
+const all = Companions.home(), pair = [all[0], all[1] || all[0]];
 pair.forEach(c => {
   const d = document.createElement("div"), h = document.createElement("h2"), f = document.createElement("iframe");
   h.textContent = c.character.name || "Compagnon";

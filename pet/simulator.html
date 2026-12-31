@@ -56,7 +56,10 @@
 <script src="friends.js"></script>
 <script>
 
-const ME = Companions.find(new URLSearchParams(location.search).get("c")) || Companions.find(Companions.FIRST) || Companions.all()[0];
+const ME = Companions.find(new URLSearchParams(location.search).get("c")) || Companions.home().find(c => c.id === Companions.FIRST) || Companions.home()[0];
+let MOVED = !ME || ME.place === "away";
+if (MOVED) location.replace("index.html");
+addEventListener("storage", e => { if (e.key !== "ilun-app-v1" || !ME) return; const c = Companions.find(ME.id); if (!c || c.place === "away") { MOVED = true; location.replace("index.html"); } });
 const QUERY = new URLSearchParams(location.search);
 if (QUERY.has("embed")) document.body.classList.add("embed");
 const NAME = (ME && ME.character.name) || "Ilun", DECOR_CHOICES = ME ? ME.decor : {};
@@ -757,7 +760,7 @@ let asking = null, helloT = 0, autoT = 0;
 const hasCrate = () => hasItem(I_CRATE) || TEST_CRATE;
 const myLook = () => ({ cat: (ME ? ME.character : Character.DEFAULT).cat, stage: Pet.stage() });
 const near = () => [...peers.values()].filter(q => performance.now() - q.seen < 15000);
-const FAR = ME && typeof Friends !== "undefined" ? Friends.link(ME, m => { if (m.t === "cards") farCards(); else if (m.t !== "friends") netIn(m); }) : null;
+const FAR = ME && !MOVED && typeof Friends !== "undefined" ? Friends.link(ME, m => { if (m.t === "cards") farCards(); else if (m.t !== "friends") netIn(m); }) : null;
 let farBeat = 0;
 const send = m => {
   if (!Pet.s.powered) return;
@@ -1562,7 +1565,7 @@ cv.addEventListener("pointerup", e => {
 });
 
 const KEY = ME ? Companions.lifeKey(ME.id) : "chat-noir-dragon-v1";
-function save() { try { localStorage.setItem(KEY, JSON.stringify(Pet.s)); } catch (e) {} }
+function save() { if (MOVED) return; try { localStorage.setItem(KEY, JSON.stringify(Pet.s)); } catch (e) {} }
 const OLD_KEYS = { gourmand: "greedy", joueur: "playful", calin: "cuddly", tetu: "stubborn", froussard: "fearful", poisson: "fish", piment: "chili", brocoli: "broccoli", tisane: "tea",
                    rien: "none", travaille: "working", attend: "waiting", erreur: "error", rhume: "cold", ventre: "tummy" };
 const TRAIT_LABELS = { greedy: "gourmand", playful: "joueur", cuddly: "câlin", stubborn: "têtu", fearful: "prudent" };

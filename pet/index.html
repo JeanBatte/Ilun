@@ -27,13 +27,26 @@
   .box strong { color: #efeaff; }
   input, select { font: inherit; background: #262233; color: #efeaff; border: 1px solid #544c73; border-radius: 8px; padding: 7px 10px; margin-top: 4px; width: 200px; max-width: 100%; }
   label { font-size: 13px; color: #a79fc6; }
+  .note { color: #9fe0b0; min-height: 1.5em; margin: 14px 0 -8px; }
+  .ticket { font: 600 20px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .08em; color: #efeaff; margin: 0; }
 </style>
 </head>
 <body>
 <main>
   <h1>Mes compagnons</h1>
   <p>Créez un compagnon, donnez-lui des proches et une maison, puis laissez-le vivre ici ou sur son appareil.</p>
+  <p id="note" class="note"></p>
   <div class="grid" id="list"></div>
+
+  <h2>Voyager</h2>
+  <div class="box">
+    <p><strong>Un compagnon vit à un seul endroit à la fois.</strong> Pour l'emmener sur un autre téléphone ou un autre ordinateur, faites-le voyager : il part d'ici avec toute sa vie et donne un billet de douze caractères. Entrez ce billet là où il doit arriver.</p>
+    <form id="arrive" class="row" style="align-items: end; margin: 12px 0">
+      <label>Billet de voyage<br><input id="ticket" placeholder="ABCD EFGH JKLM" maxlength="14" autocapitalize="characters" autocomplete="off" spellcheck="false" required></label>
+      <button class="go">Accueillir ici</button>
+    </form>
+    <p id="trip-state">Tant que personne n'a accueilli le compagnon, vous pouvez le rappeler d'où il est parti.</p>
+  </div>
 
   <h2>Mes amis</h2>
   <div class="box">
@@ -66,7 +79,7 @@
 
   <h2>Mon compte</h2>
   <div class="box">
-    <p>Vos compagnons sont enregistrés dans ce navigateur uniquement. Le compte en ligne, qui les suivra d'un écran à l'autre et jusqu'à l'appareil, n'est pas encore en place.</p>
+    <p>Pas de compte : vos compagnons sont enregistrés ici uniquement. Pour en emmener un sur un autre écran, faites-le voyager. Le voyage jusqu'à l'appareil viendra ensuite.</p>
     <p><a href="privacy.html" style="color: #c9b3ff">Confidentialité</a></p>
   </div>
 </main>
@@ -74,6 +87,8 @@
 <script src="editor/character.js"></script>
 <script src="decor.js"></script>
 <script src="companions.js"></script>
+<script src="friends.js"></script>
+<script src="travel.js"></script>
 <script>
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const AGES = [["baby", 120], ["young", 600], ["adult", 6600], ["elder", Infinity]], AGE_LABELS = { baby: "chaton", young: "jeune", adult: "adulte", elder: "vieux sage" };
@@ -81,9 +96,16 @@ const FUR = ["#1c1a26", "#7c8294", "#f2ede4", "#d98a3c", "#8a5a3a", "#e9c58f", "
 const BRIGHT = ["#ffc928", "#60e8d0", "#7ad36b", "#6aa8ff", "#ff7a59", "#e88ad6", "#8048e0", "#4896ec", "#f0e2c4"];
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
+const TRIP_WORDS = { net: "Le service ne répond pas. Vérifiez la connexion et réessayez.", code: "Ce billet n'est pas valable. Il fait douze caractères.", unknown: "Ce billet ne correspond à aucun voyage en cours.", gone: "Ce compagnon est déjà arrivé ailleurs.", taken: "Réessayez dans un instant.", size: "Ce compagnon a trop de bagages pour voyager.", box: "Ce compagnon a trop de bagages pour voyager." };
+const note = t => { document.getElementById("note").textContent = t; };
+const tripSay = (t, bad) => { const e = document.getElementById("trip-state"); e.textContent = t; e.style.color = bad ? "#ffb08a" : "#9fe0b0"; };
+const tripWord = err => TRIP_WORDS[err.message] || TRIP_WORDS.net;
+const busy = (label, run) => async e => { const b = e.target, old = b.textContent; b.disabled = true; b.textContent = label; try { await run(); } catch (err) { note(tripWord(err)); } b.disabled = false; b.textContent = old; render(); };
+
 async function thumbnail(cv, c, stage) {
   const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
   Decor.paint(g, Decor.rooms(c.decor)[0]);
+  if (c.place === "away") return;
   const sheet = await Character.cat(c.character, stage);
   g.drawImage(sheet, 0, 0, 64, 69, 64, 204 - 206, 192, 207);
 }
@@ -92,12 +114,25 @@ function card(c) {
   const cv = el("canvas", { width: 320, height: 208 });
   thumbnail(cv, c, stage);
   const kind = stage === "baby" && (c.character.cat.species || "cat") !== "cat" ? "bébé" : AGE_LABELS[stage];
+  const name = c.character.name || "Ce compagnon";
+  if (c.place === "away") return el("div", { className: "card" }, cv, el("h3", { textContent: c.character.name || "Sans nom" }), el("p", { className: "meta", textContent: "En voyage. Sa maison l'attend." }),
+    el("p", { className: "meta", textContent: "Son billet, à entrer là où il doit arriver :" }), el("p", { className: "ticket", textContent: Travel.pretty(c.trip.code) }),
+    el("div", { className: "row" },
+      el("button", { className: "go", textContent: "Copier le billet", onclick: async e => { try { await navigator.clipboard.writeText(c.trip.code); e.target.textContent = "Copié"; } catch (err) { e.target.textContent = "Copie impossible"; } } }),
+      el("button", { textContent: "Rappeler ici", onclick: busy("Retour…", async () => { note(await Travel.recall(c) === "gone" ? `${name} est bien arrivé sur son autre écran.` : `${name} est rentré.`); }) })));
   const meta = life ? `${kind} · ${h < 48 ? Math.round(h) + " h" : (h / 24).toFixed(1) + " j"} d'éveil · ${life.embers || 0} braises` : "pas encore né : ouvrez-le pour qu'il arrive";
   return el("div", { className: "card" }, cv, el("h3", { textContent: c.character.name || "Sans nom" }), el("p", { className: "meta", textContent: meta }),
     el("p", { className: "meta", textContent: "Vit ici, dans l'application" }),
     el("div", { className: "row" },
       el("a", { className: "btn go", href: "simulator.html?c=" + c.id, textContent: "Ouvrir" }),
       el("a", { className: "btn", href: "editor.html?c=" + c.id, textContent: "Modifier" }),
+      el("button", { textContent: "Faire voyager", onclick: busy("Départ…", async () => {
+        if (!Travel.ready) return note("Ce navigateur ne permet pas le voyage. Utilisez l'application ou une page sécurisée.");
+        if (!confirm(`Faire voyager ${name} vers un autre écran ? Il ne sera plus ici tant qu'il n'est pas revenu.`)) return;
+        await Travel.leave(c);
+        note(`${name} est prêt à partir. Entrez son billet là où il doit arriver.`);
+        watch();
+      }) }),
       el("button", { className: "quiet", textContent: "Supprimer", onclick: () => { if (confirm(`Supprimer ${c.character.name || "ce compagnon"} et toute sa vie ? C'est définitif.`)) { Companions.remove(c.id); render(); } } })));
 }
 function createNew() {
@@ -112,6 +147,33 @@ function render() {
     el("div", { className: "card new" }, el("div", {}, el("p", { textContent: "Un nouveau compagnon, à votre image." }), el("button", { className: "go", textContent: "Créer un compagnon", onclick: createNew }))));
 }
 render();
+
+let watching = 0;
+async function watch() {
+  clearTimeout(watching);
+  const away = Companions.all().filter(c => c.place === "away" && c.trip);
+  if (!away.length || !Travel.ready) return;
+  for (const c of away) {
+    try {
+      const state = await Travel.check(c), name = c.character.name || "Votre compagnon";
+      if (state !== "waiting") { note(state === "gone" ? `${name} est bien arrivé sur son autre écran.` : `${name} est rentré : personne ne l'a accueilli à temps.`); render(); }
+    } catch (err) {}
+  }
+  watching = setTimeout(watch, 15000);
+}
+const ticket = document.getElementById("ticket");
+ticket.oninput = () => { ticket.value = Travel.pretty(Travel.tidy(ticket.value)); };
+document.getElementById("arrive").onsubmit = async e => {
+  e.preventDefault();
+  if (!Travel.ready) return tripSay("Ce navigateur ne permet pas le voyage. Utilisez l'application ou une page sécurisée.", true);
+  const button = e.target.querySelector("button");
+  button.disabled = true; tripSay("Arrivée en cours…");
+  try { const c = await Travel.arrive(ticket.value); ticket.value = ""; tripSay(`${(c && c.character.name) || "Votre compagnon"} est arrivé. Il vit ici maintenant.`); }
+  catch (err) { tripSay(tripWord(err), true); }
+  button.disabled = false; render();
+};
+if (Travel.ready) Travel.finish();
+watch();
 
 const BLE = { service: "494c554e-0001-4c61-626f-000000000001", wifi: "494c554e-0002-4c61-626f-000000000001", state: "494c554e-0003-4c61-626f-000000000001", conf: "494c554e-0004-4c61-626f-000000000001" };
 const state = t => { document.getElementById("ble-state").textContent = t; };
