@@ -10,7 +10,8 @@
     "android": "node build-www.js && cap sync android && node patch-android.js && python3 icon.py && cd android && ./gradlew assembleDebug",
     "desktop": "node build-www.js && electron .",
     "windows": "node build-www.js && electron-builder --win portable --x64",
-    "mac": "node build-www.js && electron-builder --mac dmg --arm64 --x64"
+    "mac": "node build-www.js && electron-builder --mac dmg --arm64 --x64",
+    "ios": "node build-www.js && cap sync ios && node patch-ios.js"
   },
   "build": {
     "appId": "com.akaziasit.ilun",
@@ -39,7 +40,8 @@
   "dependencies": {
     "@capacitor-community/bluetooth-le": "^9.0.0",
     "@capacitor/android": "^9.2.1",
-    "@capacitor/core": "^9.2.1"
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.1",
