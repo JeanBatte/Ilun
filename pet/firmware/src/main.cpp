@@ -1309,7 +1309,7 @@ void drawScene(uint32_t now) {
     if (O.on && O.textT > 0) bubbleAt(O.text, O.x, 46);
   }
 
-  if (pet.bubble[0] && menu == M_NONE && !playing) {
+  if (pet.bubble[0] && !gone && menu == M_NONE && !playing) {
     int w = textWidth(pet.bubble) + 12, bx = constrain(catX + 96 - w / 2, 4, 316 - w), by = visit.kind ? 52 : shown == A_SLEEP ? 84 - lroundf(couchLift()) : 30;
     box(bx, by, w, 17, PAPER, EDGE); rect(bx + w / 2 - 3, by + 16, 6, 3, PAPER);
     text(pet.bubble, bx + 6, by + 5, INK);
@@ -1682,7 +1682,7 @@ void handleLine(const char *line, Print &out) {
   else if (!strncmp(line, "C:", 2)) {
     lastClaude = millis();
     const char *v = line + 2;
-    pet.claudeEvent(!strcmp(v, "work") ? C_WORKING : !strcmp(v, "wait") ? C_WAITING : !strcmp(v, "error") ? C_ERROR : C_NONE);
+    if (!gone) pet.claudeEvent(!strcmp(v, "work") ? C_WORKING : !strcmp(v, "wait") ? C_WAITING : !strcmp(v, "error") ? C_ERROR : C_NONE);
   }
 }
 void readSerial() {

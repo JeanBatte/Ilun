@@ -4,7 +4,7 @@ const { execFileSync } = require("child_process");
 
 const root = path.join(__dirname, "..");
 const out = path.join(__dirname, "www");
-const keep = /^pet\/(index\.html|editor\.html|simulator\.html|duo\.html|friends\.html|privacy\.html|[a-z]+\.js|extras\.png|spritesheet\.png|editor\/.+|family\/.+\.png)$/;
+const keep = /^pet\/(index\.html|editor\.html|simulator\.html|duo\.html|friends\.html|privacy\.html|[a-z]+\.js|extras\.png|spritesheet\.png|stages\/.+\.png|editor\/.+|family\/.+\.png)$/;
 const frozen = new Set(["pet/simulator.html"]);
 
 fs.rmSync(out, { recursive: true, force: true });
