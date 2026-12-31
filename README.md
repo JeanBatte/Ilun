@@ -42,10 +42,10 @@ Written and installed on the prototype, but not yet seen working on real hardwar
 - weather, seasons, birthdays, the album and the night light on the device, and the settings page served by the device
 - English on the device screen, the companion's own name in its sentences, and the code that opens the settings page
 - several remembered Wi-Fi networks, and birthday reminders ahead of the day
-- the Android and Windows apps: the Android one installs and runs the creator, the rest is untested
+- the apps: the Android one installs, runs the creator and moved a companion to a device and back; the macOS one starts; the Windows one is untested
 - friends at a distance: tried between two simulators through the relay, not yet between two phones
 - travelling between screens: tried between two browser profiles on one computer, not yet between a phone and a computer
-- travelling to and from the device: tried against a stand-in for the device, not yet on a real one
+- travelling to and from the device: tried once on a real device with an Android phone, there and back
 - the gift and the two player game between two devices (needs a second board)
 
 ### To do
@@ -204,12 +204,13 @@ Anything able to send these lines can drive the companion, so the link is easy t
 
 ## The apps
 
-The same site is wrapped as an Android app and a Windows app. They are on the [releases page](https://github.com/JeanBatte/Ilun/releases).
+The same site is wrapped as an Android app, a Windows app and a macOS app. They are on the [releases page](https://github.com/JeanBatte/Ilun/releases).
 
 | File | What it is |
 | --- | --- |
 | `Ilun-x.y.z.apk` | Android 8 or later. A test build signed with a debug key, to install by hand. |
 | `Ilun-x.y.z.exe` | Windows, 64 bit, portable: one file, nothing to install. Not signed, so Windows asks before running it. |
+| `Ilun-x.y.z-mac-apple-silicon.dmg`, `Ilun-x.y.z-mac-intel.dmg` | macOS. Not signed by Apple: the first time, right-click the app and choose Open, or allow it in System Settings, Privacy and Security. |
 
 Both hold the creator, the simulator and a "My devices" section. That section sends a Wi-Fi network to a device over Bluetooth, with the companion's name and language if you wish, and opens the settings page of a device that is already on the network.
 
@@ -220,6 +221,7 @@ cd app
 npm install
 npm run android
 npm run windows
+npm run mac
 ```
 
 `npm run desktop` opens the desktop app without packaging it. The Android project is generated in `app/android` and is not tracked.
@@ -320,7 +322,7 @@ pet/
   logo/            Logo sources and renders
   *.html *.js      The website
   *.py             The art pipeline
-app/               Android and Windows wrappers around the website
+app/               Android, Windows and macOS wrappers around the website
 relay/             Cloudflare Worker that links friends at a distance
 ```
 

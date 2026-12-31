@@ -9,7 +9,8 @@
     "www": "node build-www.js",
     "android": "node build-www.js && cap sync android && node patch-android.js && python3 icon.py && cd android && ./gradlew assembleDebug",
     "desktop": "node build-www.js && electron .",
-    "windows": "node build-www.js && electron-builder --win portable --x64"
+    "windows": "node build-www.js && electron-builder --win portable --x64",
+    "mac": "node build-www.js && electron-builder --mac dmg --arm64 --x64"
   },
   "build": {
     "appId": "com.akaziasit.ilun",
@@ -24,6 +25,15 @@
     },
     "win": {
       "signAndEditExecutable": false
+    },
+    "mac": {
+      "identity": "-",
+      "category": "public.app-category.simulation-games",
+      "icon": "icon.png",
+      "extendInfo": {
+        "NSBluetoothAlwaysUsageDescription": "Ilun uses Bluetooth to set up the device's Wi-Fi.",
+        "NSLocalNetworkUsageDescription": "Ilun talks to the device on your local network."
+      }
     }
   },
   "dependencies": {
