@@ -1,5 +1,5 @@
 const Friends = (() => {
-  const RELAY = "https://ilun-relay.arkeionsecure-cryptogato.workers.dev";
+  const RELAY = "https://ilun-relay.akazias-it.com";
   const AGES = [["baby", 120], ["young", 600], ["adult", 6600], ["elder", Infinity]];
   const slot = id => "ilun-friend-" + id;
   const pass = id => { try { return JSON.parse(localStorage.getItem(slot(id))); } catch (e) { return null; } };

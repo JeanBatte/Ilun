@@ -1,5 +1,8 @@
 {
   "name": "ilun",
   "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "ilun.akazias-it.com", "custom_domain": true }],
   "assets": { "directory": "./web" }
 }
