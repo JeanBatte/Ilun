@@ -197,7 +197,7 @@ class Pet {
       if (s.total >= s.nextRare) { s.nextRare = s.total + rnd(450, 700) * 3600; dirty = true; return special(true); }
       if (s.total >= s.nextDaily) { s.nextDaily = s.total + rnd(18, 30) * 3600; dirty = true; return special(false); }
     }
-    if (visT <= 0 && !hungry && !s.sick && claude != C_WAITING) return surprise(true);
+    if (visT <= 0 && !s.sick && claude != C_WAITING) return surprise(true);
     if (!hungry && claude == C_WORKING && rnd() < 0.7f)
       return phase(A_WORK, 5, rnd() < 0.2f ? PICK("Tu gères !", "Belle avancée.", "Bonne équipe, nous deux.", "Ça prend forme !") : nullptr);
     if (!hungry && claude == C_WAITING && rnd() < 0.65f)

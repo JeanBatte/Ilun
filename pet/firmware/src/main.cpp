@@ -55,6 +55,7 @@ SPIClass touchSpi(VSPI);
 XPT2046_Touchscreen touch(T_CS, T_IRQ);
 Preferences prefs;
 bool gone = false;
+#define FW_VERSION "0.4.2"
 char goneId[36] = "";
 Pet pet;
 
@@ -293,7 +294,7 @@ void endVisit() {
 void updateVisit(float dt) {
   if (!visit.kind) {
     if (!pet.wantVisit) return;
-    if (pet.act == A_SLEEP || pet.busy() || couch > 0 || wake) { pet.wantVisit = V_NONE; return; }
+    if (pet.act == A_SLEEP || pet.busy() || couch > 0 || wake) { if (pet.wantVisit != V_CLEAN) pet.visT = min(pet.visT, 90.0f); pet.wantVisit = V_NONE; return; }
     visit.kind = pet.wantVisit; visit.t = visit.prev = 0; pet.wantVisit = V_NONE; menu = M_NONE;
     if (visit.kind == V_CLEAN) {
       const Mark *spot = nullptr;
@@ -1676,6 +1677,7 @@ void handleLine(const char *line, Print &out) {
   if (!strcmp(line, "PING")) out.println("PONG ilun 5");
 #ifdef ILUN_LAB
   else if (!strcmp(line, "LDR")) out.println((int)ldr);
+  else if (!strcmp(line, "STAT")) out.printf("v%s away=%d dark=%d off=%d glow=%d claude=%d act=%d sat=%d sick=%d vis=%d visit=%d\r\n", FW_VERSION, gone, pet.s.lightsOff, screenOff, setGlow, pet.claude, pet.act, (int)pet.s.sat, pet.s.sick, (int)pet.visT, visit.kind);
   else if (extrasLine(line, out)) {}
   else if (!strncmp(line, "NAME ", 5) && line[5]) { strlcpy(myName, line + 5, sizeof(myName)); prefs.putString("name", myName); out.println("OK"); }
 #endif
@@ -1714,6 +1716,7 @@ bool splash(uint32_t now) {
     tft.setSwapBytes(true);
     tft.pushImage(cx, ly, AKAZIAS_W, AKAZIAS_H, AKAZIAS);
     tft.setSwapBytes(false);
+    tft.setTextDatum(BR_DATUM); tft.setTextColor(rgb(150, 141, 186)); tft.drawString("v" FW_VERSION, W - 5, H - 4, 1); tft.setTextDatum(TL_DATUM);
     splashDrawn = true;
   }
   return true;
