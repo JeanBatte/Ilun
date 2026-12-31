@@ -247,7 +247,7 @@ void updateFriends(uint32_t now) {
       trip.memo = trip.sp = 0; trip.gift = -2; duel.on = false; trip.called = trip.sendBack = trip.sendBye = false; play(S_FRIEND);
     };
     if (kind == N_ASK) {
-      if (calm()) {
+      if (calm() && !gone) {
         meet();
         trip.stage = min<uint8_t>(got.stage, SPR_COUNT / SPR_STAGE - 1); trip.same = got.sheet == sheetId();
         memcpy(trip.pal, got.pal, sizeof(trip.pal)); trip.x = -90; trip.textT = 0; trip.leave = 3.4f + STAY;

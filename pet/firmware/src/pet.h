@@ -49,6 +49,7 @@ struct Saved {
   uint8_t rooms, room;
 };
 
+static_assert(sizeof(Saved) == 116 && offsetof(Saved, embers) == 108 && offsetof(Saved, life) == 96, "travel layout");
 struct Mark { float x, t; };
 struct Step { Act a; float t; const char *text; };
 

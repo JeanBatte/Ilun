@@ -324,10 +324,99 @@ void webUnlock() {
   } else if (++webTries >= 5) { webTries = 0; webLock = (millis() + 60000) | 1; webNewCode(); }
   webHome();
 }
+void save();
+bool tripGate() {
+  wifiWeb.sendHeader("Access-Control-Allow-Origin", "*");
+  wifiWeb.sendHeader("Access-Control-Allow-Private-Network", "true");
+  if (wifiWeb.method() == HTTP_OPTIONS) { wifiWeb.sendHeader("Access-Control-Allow-Methods", "GET,POST"); wifiWeb.send(204, "text/plain", ""); return false; }
+  if (webLock && (int32_t)(millis() - webLock) < 0) { wifiWeb.send(429, "application/json", "{\"error\":\"slow\"}"); return false; }
+  webLock = 0;
+  if (wifiWeb.arg("k") != webCode) {
+    if (++webTries >= 5) { webTries = 0; webLock = (millis() + 60000) | 1; webNewCode(); }
+    wifiWeb.send(401, "application/json", "{\"error\":\"key\"}");
+    return false;
+  }
+  webTries = 0;
+  return true;
+}
+String jsonSafe(const char *v) { String o = v; o.replace("\\", ""); o.replace("\"", ""); return o; }
+bool tripId(String &id) {
+  id = wifiWeb.arg("id");
+  if (id.length() < 16 || id.length() > 32) return false;
+  for (char c : id) if (!isxdigit(c)) return false;
+  return true;
+}
+void tripInfo() {
+  if (!tripGate()) return;
+  static const char HEX_DIGITS[] = "0123456789abcdef";
+  Saved d = pet.s;
+  if (gone) prefs.getBytes("pet", &d, sizeof(Saved));
+  String o = "{\"name\":\"";
+  o += jsonSafe(myName);
+  o += "\",\"figs\":[\""; o += jsonSafe(cfg.figs[0]); o += "\",\""; o += jsonSafe(cfg.figs[1]);
+  o += "\"],\"away\":"; o += gone ? "true" : "false";
+  o += ",\"id\":\""; o += goneId;
+  o += "\",\"zoo\":"; o += (unsigned long)zoo;
+  o += ",\"pet\":\"";
+  const uint8_t *b = (const uint8_t *)&d;
+  for (size_t i = 0; i < sizeof(Saved); i++) { o += HEX_DIGITS[b[i] >> 4]; o += HEX_DIGITS[b[i] & 15]; }
+  o += "\"}";
+  wifiWeb.send(200, "application/json", o);
+}
+void tripLeave() {
+  if (!tripGate()) return;
+  String id;
+  if (!tripId(id)) return wifiWeb.send(400, "application/json", "{\"error\":\"id\"}");
+  if (gone) return wifiWeb.send(id == goneId ? 200 : 409, "application/json", id == goneId ? "{\"ok\":true}" : "{\"error\":\"away\"}");
+  if (visit.kind != V_NONE || game.type != G_NONE) return wifiWeb.send(409, "application/json", "{\"error\":\"busy\"}");
+  save();
+  prefs.putString("away", id);
+  strlcpy(goneId, id.c_str(), sizeof(goneId));
+  gone = true; menu = M_NONE;
+  wifiWeb.send(200, "application/json", "{\"ok\":true}");
+}
+void tripHome() {
+  if (!tripGate()) return;
+  String id, hex = wifiWeb.arg("pet");
+  if (!tripId(id)) return wifiWeb.send(400, "application/json", "{\"error\":\"id\"}");
+  if (!gone) {
+    bool same = prefs.getString("came", "") == id;
+    return wifiWeb.send(same ? 200 : 409, "application/json", same ? "{\"ok\":true}" : "{\"error\":\"home\"}");
+  }
+  Saved d;
+  bool good = hex.length() == sizeof(Saved) * 2;
+  for (size_t i = 0; good && i < sizeof(Saved); i++) {
+    char pair[3] = {hex[i * 2], hex[i * 2 + 1], 0};
+    if (!isxdigit(pair[0]) || !isxdigit(pair[1])) good = false;
+    else ((uint8_t *)&d)[i] = strtoul(pair, nullptr, 16);
+  }
+  if (good) for (float v : {d.age, d.total, d.sat, d.ene, d.moo, d.cle, d.bond, d.disc, d.iAge}) if (!isfinite(v) || v < 0) good = false;
+  if (!good || d.v != 5 || d.sick > K_TUMMY || !(d.rooms & 1) || d.room > 7 || !(d.rooms >> d.room & 1)) return wifiWeb.send(400, "application/json", "{\"error\":\"pet\"}");
+  Saved old;
+  if (prefs.getBytes("pet", &old, sizeof(Saved)) == sizeof(Saved)) prefs.putBytes("pet0", &old, sizeof(Saved));
+  pet.s = d; pet.seen = pet.stage(); pet.absent = false;
+  if (wifiWeb.hasArg("zoo")) { zoo |= strtoul(wifiWeb.arg("zoo").c_str(), nullptr, 10); prefs.putUInt("zoo2", zoo); }
+  prefs.remove("away"); prefs.putString("came", id);
+  gone = false; goneId[0] = 0;
+  save();
+  wifiWeb.send(200, "application/json", "{\"ok\":true}");
+}
+void tripRescue() {
+  if (wifiState == WF_SETUP || !webOpen()) return webHome();
+  if (gone) { prefs.remove("away"); gone = false; goneId[0] = 0; }
+  webHome();
+}
 void cfgPage() {
   if (wifiState == WF_SETUP) return wifiPage();
   if (!webOpen()) return webGate();
   String h = webHead();
+  if (gone) {
+    h += "<p>";
+    h += both("Le compagnon est en voyage. Il revient depuis l'application qui l'a accueilli. Si cet écran est perdu, vous pouvez le faire revenir ici tel qu'il était parti.", "The companion is travelling. It comes back from the app that welcomed it. If that screen is lost, you can bring it back here as it was when it left.");
+    h += F("</p><form method=post action=/trip/rescue><button>");
+    h += both("Le faire revenir ici", "Bring it back here");
+    h += F("</button></form>");
+  }
   h += F("<form method=post action=/set><label>");
   h += both("Nom du compagnon", "Companion's name");
   h += F("<input name=n maxlength=11 value=\"");
@@ -464,6 +553,10 @@ void extrasSetup() {
   wifiWeb.on("/set", HTTP_POST, cfgSave);
   wifiWeb.on("/del", HTTP_POST, albumDrop);
   wifiWeb.on("/forget", HTTP_POST, netDrop);
+  wifiWeb.on("/trip", tripInfo);
+  wifiWeb.on("/trip/leave", tripLeave);
+  wifiWeb.on("/trip/home", tripHome);
+  wifiWeb.on("/trip/rescue", HTTP_POST, tripRescue);
 }
 void extrasLoop(uint32_t now, float dt) {
   static uint32_t tick = 0;

@@ -54,6 +54,8 @@ TFT_eSprite band(&tft);
 SPIClass touchSpi(VSPI);
 XPT2046_Touchscreen touch(T_CS, T_IRQ);
 Preferences prefs;
+bool gone = false;
+char goneId[36] = "";
 Pet pet;
 
 enum Menu : uint8_t { M_NONE, M_FOOD, M_GAMES, M_CARE, M_INFO, M_SHOP, M_WIFI, M_SET, M_ZOO, M_TRIPS, M_ALBUM } menu = M_NONE;
@@ -1174,7 +1176,7 @@ void drawScene(uint32_t now) {
     for (int i = 0; i < 4; i++) rect(ax - pile[i][0], FLOOR - 2 - pile[i][1], pile[i][0] * 2, pile[i][1], rgb(58 + i * 16, 54 + i * 16, 68 + i * 18));
     for (int i = 0; i < 5; i++) rect(ax - 30 + i * 14 + (i % 2) * 3, FLOOR - 7 - (i * 5) % 11, 3, 3, (int)(tt * 5 + i) % 3 ? ORANGE : YELLOW);
     for (int i = 0; i < 4; i++) { float k = fmodf(tt / 2.2f + i / 4.0f, 1); rect(ax - 12 + i * 8 + sinf(k * 6 + i) * 7, FLOOR - 26 - k * 70, 6 - k * 3, 6 - k * 3, k < 0.5f ? rgb(138, 134, 160) : rgb(90, 86, 104)); }
-  } else if (!trip.hide) { lift = lroundf(couchLift());
+  } else if (!trip.hide && !gone) { lift = lroundf(couchLift());
     drawPose(Z(SPR, stage * SPR_STAGE + (wake == 1 ? 88 + 8 + 2 : wake == 3 ? 88 + 8 + (wakeT > 0.85f ? 3 : 4) : frame)), catPal, catX + 96, catCell); lift = 0; }
   if (shown == A_BURN) for (int i = 0; i < 14; i++) {
     float k = fmodf(tt * 2 + i * 0.37f, 1);
@@ -1264,6 +1266,7 @@ void drawScene(uint32_t now) {
     if (game.label) text(game.label, 160, 38, PAPER, 1);
   }
 
+  if (gone) { char l[44]; snprintf(l, sizeof(l), lang ? "%s is travelling" : "%s est en voyage", myName); box(60, 96, 200, 30, INK, LILAC); text(l, 160, 107, PAPER, 1); }
   if (visit.kind) {
     if (trip.box) sprite(OBJ_CRATE, lroundf(trip.crate), FLOOR - 20, 3);
     if (trip.on) {
@@ -1572,6 +1575,7 @@ void tap(int x, int y) {
   if (menu == M_ALBUM) return albumTap(x, y);
 #endif
   if (isTrip()) return tripTap(x, y);
+  if (gone && menu == M_NONE) { if (x > 288 && y < 24) menu = M_INFO; return; }
   if (menu == M_ZOO) return zooTap(x, y);
 #ifdef ILUN_LAB
   if (menu == M_TRIPS) return tripsTap(x, y);
@@ -1715,7 +1719,8 @@ bool splash(uint32_t now) {
   return true;
 }
 
-void save() { prefs.putBytes("pet", &pet.s, sizeof(Saved)); pet.dirty = false; lastSave = millis(); }
+void save() { if (gone) { pet.dirty = false; lastSave = millis(); return; }
+  prefs.putBytes("pet", &pet.s, sizeof(Saved)); pet.dirty = false; lastSave = millis(); }
 void load() {
   Saved d;
   size_t len = prefs.getBytesLength("pet");
@@ -1744,6 +1749,7 @@ void setup() {
   prefs.begin("chat", false);
   zoo = prefs.getUInt("zoo2", prefs.getUShort("zoo", 0));
   load();
+  if (prefs.isKey("away")) { gone = true; prefs.getString("away", goneId, sizeof(goneId)); }
   loadSettings();
 #ifdef ILUN_LAB
   labSetup(); extrasSetup();
@@ -1763,6 +1769,7 @@ void loop() {
   updateWifi();
 
   if (game.type != G_NONE) updateGame(dt);
+  else if (gone) { pet.act = A_IDLE; }
   else { pet.company = visit.kind != V_NONE; pet.tick(dt); updateVisit(dt); updateCouch(dt); updateRooms(dt); updateBugs(dt); updateAndre(dt); }
   catCell = 3;
 

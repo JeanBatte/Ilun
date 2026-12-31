@@ -45,6 +45,7 @@ Written and installed on the prototype, but not yet seen working on real hardwar
 - the Android and Windows apps: the Android one installs and runs the creator, the rest is untested
 - friends at a distance: tried between two simulators through the relay, not yet between two phones
 - travelling between screens: tried between two browser profiles on one computer, not yet between a phone and a computer
+- travelling to and from the device: tried against a stand-in for the device, not yet on a real one
 - the gift and the two player game between two devices (needs a second board)
 
 ### To do
@@ -227,7 +228,9 @@ npm run windows
 
 A companion lives in one place at a time. To take it from a phone to a computer, or back, you make it travel: on the home page, "Faire voyager" packs its whole life (look, family, house, age, memories, settings and friend card) and shows a twelve character ticket. Entering the ticket on the other screen makes the companion arrive there and carry on where it left off. Its old home shows an empty room until then, and you can call it back as long as nobody has welcomed it.
 
-The suitcase goes through the relay, encrypted in the browser with a key derived from the ticket, so the relay stores it without being able to read it. The relay hands it to one taker only and erases it on arrival; an unclaimed suitcase is erased after thirty days and the companion is back where it started. Travelling to and from the device is not there yet.
+The suitcase goes through the relay, encrypted in the browser with a key derived from the ticket, so the relay stores it without being able to read it. The relay hands it to one taker only and erases it on arrival; an unclaimed suitcase is erased after thirty days and the companion is back where it started.
+
+The device's companion can travel too. In the same "Voyager" box you give the device's address and its page code, and its companion comes to live in the app; the device then shows an empty room with a note. "Retourner sur l'appareil" sends it back with what it lived meanwhile. This trip is direct, over the local network, and does not use the relay. For now only a companion that came from a device can go to one, and the device's settings page can bring it back as it left if the phone is lost.
 
 ## Friends at a distance
 

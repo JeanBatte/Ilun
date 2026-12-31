@@ -45,6 +45,12 @@
       <label>Billet de voyage<br><input id="ticket" placeholder="ABCD EFGH JKLM" maxlength="14" autocapitalize="characters" autocomplete="off" spellcheck="false" required></label>
       <button class="go">Accueillir ici</button>
     </form>
+    <p><strong>Avec l'appareil.</strong> Le compagnon de l'appareil peut venir vivre ici, puis y retourner. Cet écran et l'appareil doivent être sur le même Wi-Fi. L'adresse et le code se lisent sur l'appareil : « i », puis « Wi-Fi ».</p>
+    <form id="card" class="row" style="align-items: end; margin: 12px 0">
+      <label>Adresse de l'appareil<br><input id="card-host" placeholder="192.168.1.20" inputmode="decimal" autocapitalize="off" autocomplete="off" required></label>
+      <label>Code de la page<br><input id="card-code" inputmode="numeric" maxlength="4" autocomplete="off" required style="width: 110px"></label>
+      <button class="go">Faire venir ici</button>
+    </form>
     <p id="trip-state">Tant que personne n'a accueilli le compagnon, vous pouvez le rappeler d'où il est parti.</p>
   </div>
 
@@ -74,12 +80,12 @@
       <button class="go">Ouvrir les réglages</button>
     </form>
     <p>Nom, langue, proches, ville pour la météo, anniversaires, veilleuse, album et réseaux retenus se règlent sur cette page.</p>
-    <p>Choisir quel compagnon habite l'appareil viendra ensuite ; un compagnon vit à un seul endroit à la fois.</p>
+    <p>Un compagnon vit à un seul endroit à la fois. Pour faire venir ici celui de l'appareil, voyez « Voyager ».</p>
   </div>
 
   <h2>Mon compte</h2>
   <div class="box">
-    <p>Pas de compte : vos compagnons sont enregistrés ici uniquement. Pour en emmener un sur un autre écran, faites-le voyager. Le voyage jusqu'à l'appareil viendra ensuite.</p>
+    <p>Pas de compte : vos compagnons sont enregistrés ici uniquement. Pour en emmener un sur un autre écran, ou le faire venir de son appareil, faites-le voyager.</p>
     <p><a href="privacy.html" style="color: #c9b3ff">Confidentialité</a></p>
   </div>
 </main>
@@ -96,7 +102,10 @@ const FUR = ["#1c1a26", "#7c8294", "#f2ede4", "#d98a3c", "#8a5a3a", "#e9c58f", "
 const BRIGHT = ["#ffc928", "#60e8d0", "#7ad36b", "#6aa8ff", "#ff7a59", "#e88ad6", "#8048e0", "#4896ec", "#f0e2c4"];
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
-const TRIP_WORDS = { net: "Le service ne répond pas. Vérifiez la connexion et réessayez.", code: "Ce billet n'est pas valable. Il fait douze caractères.", unknown: "Ce billet ne correspond à aucun voyage en cours.", gone: "Ce compagnon est déjà arrivé ailleurs.", taken: "Réessayez dans un instant.", size: "Ce compagnon a trop de bagages pour voyager.", box: "Ce compagnon a trop de bagages pour voyager." };
+const TRIP_WORDS = { net: "Le service ne répond pas. Vérifiez la connexion et réessayez.", code: "Ce billet n'est pas valable. Il fait douze caractères.", unknown: "Ce billet ne correspond à aucun voyage en cours.", gone: "Ce compagnon est déjà arrivé ailleurs.", taken: "Réessayez dans un instant.", size: "Ce compagnon a trop de bagages pour voyager.",
+  card: "L'appareil ne répond pas. Vérifiez qu'il est allumé, sur le même Wi-Fi que cet écran, et que l'adresse est la bonne.", cardkey: "Ce code n'est pas le bon. Relisez-le sur l'appareil : « i », puis « Wi-Fi ».", cardslow: "Trop d'essais. Patientez une minute, puis relisez le code sur l'appareil.",
+  cardaway: "Le compagnon de cet appareil est déjà en voyage.", cardfull: "Cet appareil a déjà son compagnon chez lui.", cardonly: "Seul un compagnon venu d'un appareil peut y retourner pour l'instant.", cardbusy: "Le compagnon est occupé sur l'appareil. Réessayez dans un instant.", cardpet: "La vie du compagnon n'a pas pu être lue. Rien n'a été changé.",
+  box: "Ce compagnon a trop de bagages pour voyager." };
 const note = t => { document.getElementById("note").textContent = t; };
 const tripSay = (t, bad) => { const e = document.getElementById("trip-state"); e.textContent = t; e.style.color = bad ? "#ffb08a" : "#9fe0b0"; };
 const tripWord = err => TRIP_WORDS[err.message] || TRIP_WORDS.net;
@@ -115,6 +124,10 @@ function card(c) {
   thumbnail(cv, c, stage);
   const kind = stage === "baby" && (c.character.cat.species || "cat") !== "cat" ? "bébé" : AGE_LABELS[stage];
   const name = c.character.name || "Ce compagnon";
+  if (c.place === "away" && c.trip.device) return el("div", { className: "card" }, cv, el("h3", { textContent: c.character.name || "Sans nom" }), el("p", { className: "meta", textContent: "En route vers l'appareil. Le trajet n'est pas terminé." }),
+    el("div", { className: "row" },
+      el("button", { className: "go", textContent: "Finir le trajet", onclick: busy("Trajet…", async () => { const d = cardForm(); if (!d) return; await Travel.toCard(c, d.host, d.code); note(`${name} est rentré sur son appareil.`); }) }),
+      el("button", { textContent: "Le garder ici", onclick: busy("Retour…", async () => { const d = cardForm(); if (!d) return; note(await Travel.stay(c, d.host, d.code) === "gone" ? `${name} est déjà sur son appareil.` : `${name} reste ici.`); }) })));
   if (c.place === "away") return el("div", { className: "card" }, cv, el("h3", { textContent: c.character.name || "Sans nom" }), el("p", { className: "meta", textContent: "En voyage. Sa maison l'attend." }),
     el("p", { className: "meta", textContent: "Son billet, à entrer là où il doit arriver :" }), el("p", { className: "ticket", textContent: Travel.pretty(c.trip.code) }),
     el("div", { className: "row" },
@@ -126,6 +139,12 @@ function card(c) {
     el("div", { className: "row" },
       el("a", { className: "btn go", href: "simulator.html?c=" + c.id, textContent: "Ouvrir" }),
       el("a", { className: "btn", href: "editor.html?c=" + c.id, textContent: "Modifier" }),
+      ...(life && life.card ? [el("button", { textContent: "Retourner sur l'appareil", onclick: busy("Trajet…", async () => {
+        const d = cardForm(); if (!d) return;
+        if (!confirm(`Renvoyer ${name} sur son appareil ? Il ne sera plus ici.`)) return;
+        await Travel.toCard(c, d.host, d.code);
+        note(`${name} est rentré sur son appareil.`);
+      }) })] : []),
       el("button", { textContent: "Faire voyager", onclick: busy("Départ…", async () => {
         if (!Travel.ready) return note("Ce navigateur ne permet pas le voyage. Utilisez l'application ou une page sécurisée.");
         if (!confirm(`Faire voyager ${name} vers un autre écran ? Il ne sera plus ici tant qu'il n'est pas revenu.`)) return;
@@ -148,10 +167,28 @@ function render() {
 }
 render();
 
+const cardHost = document.getElementById("card-host"), cardCode = document.getElementById("card-code");
+cardHost.value = localStorage.getItem("ilun-device") || "";
+function cardForm() {
+  const host = cardHost.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""), code = cardCode.value.trim();
+  if (!/^[a-z0-9.-]+$/i.test(host) || !/^\d{4}$/.test(code)) { tripSay("Indiquez d'abord l'adresse de l'appareil et son code de page, dans « Voyager ».", true); document.getElementById("card").scrollIntoView({ behavior: "smooth", block: "center" }); return null; }
+  localStorage.setItem("ilun-device", host);
+  return { host, code };
+}
+document.getElementById("card").onsubmit = async e => {
+  e.preventDefault();
+  const d = cardForm(), button = e.target.querySelector("button");
+  if (!d) return;
+  button.disabled = true; tripSay("Trajet en cours…");
+  try { const c = await Travel.fromCard(d.host, d.code); tripSay(`${c.character.name || "Votre compagnon"} est arrivé de son appareil. Il vit ici maintenant, et son appareil l'attend.`); }
+  catch (err) { tripSay(tripWord(err), true); }
+  button.disabled = false; render();
+};
+
 let watching = 0;
 async function watch() {
   clearTimeout(watching);
-  const away = Companions.all().filter(c => c.place === "away" && c.trip);
+  const away = Companions.all().filter(c => c.place === "away" && c.trip && c.trip.code);
   if (!away.length || !Travel.ready) return;
   for (const c of away) {
     try {

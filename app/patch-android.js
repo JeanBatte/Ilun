@@ -13,3 +13,6 @@ if (!xml.includes("neverForLocation")) {
   ].join("\n"));
   fs.writeFileSync(file, xml);
 }
+
+xml = fs.readFileSync(file, "utf8");
+if (!xml.includes("usesCleartextTraffic")) fs.writeFileSync(file, xml.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\""));
