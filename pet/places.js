@@ -6,10 +6,10 @@ const Places = (() => {
   const INK = [34, 32, 38], WHITE = [248, 246, 240], GLOW = [255, 218, 120], WOOD = [120, 84, 56];
 
   const SHAPES = {
-    mountain: { name: "Montagne", out: true, w: 150, h: 100, c: "#8a93a6", draw(p, o, c) {
-      for (let k = 0; k < 9; k++) { const t = k / 9, w = Math.round(o.w * (1 - t)), y = o.base - Math.round(o.h * (k + 1) / 9); p(o.x + (o.w - w) / 2, y, w, Math.ceil(o.h / 9), k > 6 && o.h > 60 ? WHITE : mix(c, 1 - 0.12 * (k % 2))); }
+    mountain: { name: "Montagne", out: true, far: true, w: 150, h: 100, c: "#8a93a6", draw(p, o, c) {
+      for (let k = 0; k < 9; k++) { const t = k / 9, w = Math.round(o.w * (1 - t)), y = o.base - Math.round(o.h * (k + 1) / 9); p(o.x + (o.w - w) / 2, y, w, Math.ceil(o.h / 9), k > 6 && o.h > 60 && c[0] <= c[2] + 30 ? WHITE : mix(c, 1 - 0.12 * (k % 2))); }
     } },
-    hill: { name: "Colline", out: true, w: 160, h: 40, c: "#7ea082", draw(p, o, c) {
+    hill: { name: "Colline", out: true, far: true, w: 160, h: 40, c: "#7ea082", draw(p, o, c) {
       for (let k = 0; k < 5; k++) { const w = Math.round(o.w * Math.sqrt(1 - (k / 5) ** 2)), y = o.base - Math.round(o.h * (k + 1) / 5); p(o.x + (o.w - w) / 2, y, w, Math.ceil(o.h / 5), c); }
     } },
     tree: { name: "Arbre", out: true, w: 46, h: 90, c: "#4c8a4a", draw(p, o, c) {
@@ -52,6 +52,42 @@ const Places = (() => {
       p(o.x + o.w * 0.58, o.base - body * 0.62, o.w * 0.24, body * 0.62, mix(c2, 0.7));
     }, c2: "#b85c3c" },
     flowers: { name: "Fleurs", out: true, w: 50, h: 12, c: "#ff7aa8", draw(p, o, c) { for (let k = 0; k < 5; k++) { const x = o.x + k * o.w / 5 + (k % 2) * 3; p(x + 1, o.base - o.h + 4 + (k % 2) * 2, 1, o.h - 4, [72, 128, 70]); p(x, o.base - o.h + (k % 2) * 2, 4, 4, k % 2 ? mix(c, 1.3) : c); } } },
+    cactus: { name: "Cactus", out: true, w: 30, h: 60, c: "#4f9a58", draw(p, o, c) {
+      const cx = o.x + o.w / 2;
+      p(o.x, o.base - o.h * 0.62, o.w * 0.4, o.h * 0.12, c); p(o.x, o.base - o.h * 0.82, o.w * 0.2, o.h * 0.3, c);
+      p(cx, o.base - o.h * 0.46, o.w * 0.5, o.h * 0.12, c); p(o.x + o.w * 0.8, o.base - o.h * 0.72, o.w * 0.2, o.h * 0.36, c);
+      p(cx - o.w * 0.17, o.base - o.h, o.w * 0.34, o.h, c); p(cx - 1, o.base - o.h + 3, 2, o.h - 6, mix(c, 1.25)); p(cx - 2, o.base - o.h - 3, 4, 3, [255, 122, 168]);
+    } },
+    snowman: { name: "Bonhomme de neige", out: true, w: 30, h: 48, c: "#f8f6f0", draw(p, o, c) {
+      const cx = o.x + o.w / 2;
+      p(o.x, o.base - o.h * 0.5, o.w, o.h * 0.5, c); p(o.x, o.base - 3, o.w, 3, mix(c, 0.85)); p(o.x + o.w * 0.15, o.base - o.h * 0.8, o.w * 0.7, o.h * 0.34, c);
+      p(o.x + o.w * 0.25, o.base - o.h, o.w * 0.5, o.h * 0.24, c); p(o.x + o.w * 0.2, o.base - o.h * 0.79, o.w * 0.6, 3, [224, 72, 60]);
+      p(cx - 4, o.base - o.h * 0.94, 2, 2, INK); p(cx + 2, o.base - o.h * 0.94, 2, 2, INK); p(cx, o.base - o.h * 0.88, 5, 2, [255, 138, 42]);
+    } },
+    boat: { name: "Bateau", out: true, w: 70, h: 50, c: "#c8574a", draw(p, o, c) {
+      const cx = o.x + o.w / 2;
+      p(cx - 1, o.base - o.h, 2, o.h * 0.74, WOOD);
+      for (let k = 0; k < 4; k++) p(cx + 2, o.base - o.h + k * o.h * 0.15, o.w * 0.4 * (k + 1) / 4, Math.ceil(o.h * 0.15), WHITE);
+      p(o.x, o.base - o.h * 0.28, o.w, o.h * 0.16, c); p(o.x + o.w * 0.1, o.base - o.h * 0.13, o.w * 0.8, o.h * 0.13, mix(c, 0.8));
+    } },
+    mushroom: { name: "Champignon", out: true, w: 24, h: 26, c: "#d8483c", draw(p, o, c) {
+      p(o.x + o.w * 0.35, o.base - o.h * 0.5, o.w * 0.3, o.h * 0.5, WHITE); p(o.x, o.base - o.h * 0.75, o.w, o.h * 0.3, c); p(o.x + o.w * 0.15, o.base - o.h, o.w * 0.7, o.h * 0.3, c);
+      p(o.x + o.w * 0.2, o.base - o.h * 0.7, 3, 3, WHITE); p(o.x + o.w * 0.6, o.base - o.h * 0.9, 3, 3, WHITE);
+    } },
+    bench: { name: "Banc", out: true, w: 60, h: 26, c: "#96684a", draw(p, o, c) {
+      p(o.x + 4, o.base - o.h, 3, o.h, mix(c, 0.7)); p(o.x + o.w - 7, o.base - o.h, 3, o.h, mix(c, 0.7));
+      p(o.x, o.base - o.h, o.w, 4, c); p(o.x, o.base - o.h * 0.72, o.w, 3, mix(c, 0.85)); p(o.x, o.base - o.h * 0.45, o.w, 4, c);
+    } },
+    streetlamp: { name: "Réverbère", out: true, w: 14, h: 100, c: "#3a3a44", draw(p, o, c) {
+      const cx = o.x + o.w / 2;
+      p(cx - 13, o.base - o.h - 4, 26, 24, [255, 236, 170], 5); p(cx - 1, o.base - o.h + 12, 3, o.h - 12, c); p(cx - 5, o.base - 3, 10, 3, c);
+      p(o.x, o.base - o.h, o.w, 4, c); p(o.x + 2, o.base - o.h + 4, o.w - 4, 10, [150, 156, 170]); p(o.x + 2, o.base - o.h + 4, o.w - 4, 10, GLOW, 3);
+    } },
+    building: { name: "Immeuble", out: true, far: true, w: 60, h: 130, c: "#8a93a6", draw(p, o, c) {
+      p(o.x, o.base - o.h, o.w, o.h, c); p(o.x - 1, o.base - o.h - 2, o.w + 2, 3, mix(c, 0.7));
+      const rows = Math.max(2, Math.min(4, Math.round(o.h / 30)));
+      for (let r = 0; r < rows; r++) { const y = o.base - o.h + 8 + r * (o.h - 12) / rows; p(o.x + 5, y, o.w - 10, 8, [70, 96, 120]); if (r % 2 === 0) p(o.x + 5 + (r % 4 ? 0 : (o.w - 10) * 0.5), y, (o.w - 10) * 0.5, 8, GLOW, 3); }
+    } },
     window: { name: "Fenêtre", wall: true, w: 56, h: 60, c: "#f8f6f0", draw(p, o, c) { p(o.x - 3, o.y - 3, o.w + 6, o.h + 6, c); p(o.x, o.y, o.w, o.h, [190, 222, 236], 1); p(o.x + o.w / 2 - 1, o.y, 2, o.h, c); p(o.x, o.y + o.h / 2 - 1, o.w, 2, c); p(o.x - 5, o.y + o.h + 3, o.w + 10, 3, mix(c, 0.85)); } },
     picture: { name: "Tableau", wall: true, w: 30, h: 36, c: "#e8943a", draw(p, o, c) { p(o.x, o.y, o.w, o.h, WOOD); p(o.x + 2, o.y + 2, o.w - 4, o.h - 4, c); p(o.x + o.w * 0.25, o.y + o.h * 0.3, o.w * 0.5, o.h * 0.35, mix(c, 1.35)); } },
     shelf: { name: "Étagère", wall: true, w: 60, h: 16, c: "#96684a", draw(p, o, c) { p(o.x, o.y + o.h - 3, o.w, 3, c); p(o.x + 4, o.y + o.h, 2, 5, mix(c, 0.7)); p(o.x + o.w - 6, o.y + o.h, 2, 5, mix(c, 0.7)); [[200, 88, 56], [24, 140, 132], [240, 208, 130], [116, 114, 120]].forEach((k, i) => p(o.x + 5 + i * (o.w - 10) / 4, o.y + (i % 2) * 4, Math.min(8, o.w / 6), o.h - 3 - (i % 2) * 4, k)); } },
@@ -71,6 +107,25 @@ const Places = (() => {
     lamp: { name: "Lampe", w: 26, h: 80, c: "#f6e6b8", draw(p, o, c) { const cx = o.x + o.w / 2; p(cx - 34, o.base - o.h - 16, 68, 60, [250, 238, 206], 5); p(cx - 1, o.base - o.h + 18, 2, o.h - 20, INK); p(cx - 7, o.base - 3, 14, 3, INK); p(o.x, o.base - o.h, o.w, 20, c); p(o.x + 3, o.base - o.h + 3, o.w - 6, 14, GLOW, 3); } },
     rug: { name: "Tapis", ground: true, w: 150, h: 16, c: "#be5c54", draw(p, o, c) { p(o.x, 188, o.w, o.h, c); p(o.x + 6, 191, o.w - 12, o.h - 6, mix(c, 1.25)); p(o.x + 14, 194, o.w - 28, o.h - 12, c); } },
     door: { name: "Porte", w: 40, h: 110, c: "#96684a", draw(p, o, c) { p(o.x - 3, o.base - o.h - 3, o.w + 6, o.h + 3, mix(c, 0.7)); p(o.x, o.base - o.h, o.w, o.h, c); p(o.x + 5, o.base - o.h + 6, o.w - 10, o.h * 0.4, mix(c, 0.85)); p(o.x + 5, o.base - o.h * 0.48, o.w - 10, o.h * 0.4, mix(c, 0.85)); p(o.x + o.w - 8, o.base - o.h * 0.5, 3, 3, GLOW); } },
+    fireplace: { name: "Cheminée", w: 60, h: 64, c: "#b8a090", draw(p, o, c) {
+      p(o.x - 6, o.base - o.h * 0.7, o.w + 12, o.h * 0.7 + 4, [255, 200, 120], 5); p(o.x, o.base - o.h, o.w, o.h, c); p(o.x - 3, o.base - o.h - 3, o.w + 6, 4, mix(c, 1.2));
+      p(o.x + o.w * 0.2, o.base - o.h * 0.6, o.w * 0.6, o.h * 0.6, INK); p(o.x + o.w * 0.26, o.base - 5, o.w * 0.48, 4, WOOD);
+      p(o.x + o.w * 0.32, o.base - o.h * 0.4, o.w * 0.36, o.h * 0.3, [255, 138, 42], 4); p(o.x + o.w * 0.4, o.base - o.h * 0.28, o.w * 0.2, o.h * 0.18, [255, 226, 110], 4);
+    } },
+    tv: { name: "Télé", w: 60, h: 50, c: "#2a2a32", draw(p, o, c) {
+      p(o.x + o.w * 0.1, o.base - o.h * 0.3, o.w * 0.8, o.h * 0.3, WOOD); p(o.x + o.w / 2 - 4, o.base - o.h * 0.36, 8, o.h * 0.06, c);
+      p(o.x, o.base - o.h, o.w, o.h * 0.66, c); p(o.x + 3, o.base - o.h + 3, o.w - 6, o.h * 0.66 - 6, [80, 140, 190]); p(o.x + 6, o.base - o.h + 6, o.w * 0.25, 2, [150, 200, 236]);
+    } },
+    bathtub: { name: "Baignoire", w: 80, h: 34, c: "#f4f4f0", draw(p, o, c) {
+      p(o.x + 6, o.base - o.h * 0.18, 5, o.h * 0.18, [200, 170, 90]); p(o.x + o.w - 11, o.base - o.h * 0.18, 5, o.h * 0.18, [200, 170, 90]);
+      p(o.x, o.base - o.h * 0.75, o.w, o.h * 0.6, c); p(o.x - 2, o.base - o.h * 0.8, o.w + 4, 3, mix(c, 0.88));
+      p(o.x + o.w - 8, o.base - o.h, 3, o.h * 0.22, [150, 156, 166]); p(o.x + o.w - 14, o.base - o.h, 9, 3, [150, 156, 166]); p(o.x + 10, o.base - o.h * 0.92, 10, 4, WHITE);
+    } },
+    aquarium: { name: "Aquarium", w: 50, h: 50, c: "#5cb0d0", draw(p, o, c) {
+      p(o.x, o.base - o.h * 0.4, o.w, o.h * 0.4, WOOD); p(o.x + 2, o.base - o.h, o.w - 4, o.h * 0.6, c); p(o.x + 1, o.base - o.h - 2, o.w - 2, 3, INK);
+      p(o.x + 2, o.base - o.h * 0.47, o.w - 4, o.h * 0.07, [230, 210, 150]); p(o.x + o.w * 0.75, o.base - o.h * 0.75, 2, o.h * 0.28, [60, 150, 90]);
+      p(o.x + o.w * 0.25, o.base - o.h * 0.8, 7, 4, [255, 140, 50]); p(o.x + o.w * 0.55, o.base - o.h * 0.64, 6, 3, [255, 220, 90]);
+    } },
     box: { name: "Bloc", free: true, w: 30, h: 30, c: "#b0a090", draw(p, o, c) { p(o.x, o.y, o.w, o.h, c); } },
   };
 
@@ -109,7 +164,7 @@ const Places = (() => {
     return s.things.map(t => {
       const shape = SHAPES[t.t], b = [999, 999, -999, -999];
       shape.draw((x, y, w, h, c, mode = 0) => { if (mode === 5) return; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x + w); b[3] = Math.max(b[3], y + h); },
-                 { ...t, base: shape.ground ? top + 2 : shape.wall || shape.air || t.t === "mountain" || t.t === "hill" ? top : top + (s.kind === "out" ? 8 : 4) }, rgb(t.c), t.c2 ? rgb(t.c2) : null);
+                 { ...t, base: shape.ground ? top + 2 : shape.wall || shape.air || shape.far ? top : top + (s.kind === "out" ? 8 : 4) }, rgb(t.c), t.c2 ? rgb(t.c2) : null);
       return b;
     });
   }
@@ -121,7 +176,7 @@ const Places = (() => {
     push(0, 0, W, 17, [74, 52, 44]); push(0, 17, W, 2, [104, 76, 60]);
     if (out) for (let k = 0; k < 8; k++) push(30 + (k * 53) % 270, 24 + (k * 17) % 34, 2, 2, WHITE, 3);
     else { push(0, 152, W, 18, mix(back, 0.95)); push(0, 150, W, 2, mix(back, 1.2)); }
-    const layer = t => { const shape = SHAPES[t.t]; return shape.ground ? 1 : shape.wall || shape.air || t.t === "mountain" || t.t === "hill" ? 0 : 2; };
+    const layer = t => { const shape = SHAPES[t.t]; return shape.ground ? 1 : shape.wall || shape.air || shape.far ? 0 : 2; };
     const put = n => { for (const t of s.things) { if (layer(t) === n) SHAPES[t.t].draw(push, { ...t, base: n === 0 ? top : n === 1 ? top + 2 : top + (out ? 8 : 4) }, rgb(t.c), t.c2 ? rgb(t.c2) : null); } };
     put(0);
     if (out) { push(0, top, W, H - top, ground); push(0, top, W, 3, mix(ground, 0.8)); for (let k = 0; k < 14; k++) push(6 + (k * 29) % 300, top + 6 + (k * 13) % 28, 5, 2, mix(ground, k % 2 ? 1.2 : 0.82)); }
