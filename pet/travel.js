@@ -131,7 +131,7 @@ const Travel = (() => {
   async function fromCard(host, k) {
     const info = await card(host, "/trip", k);
     let hold = stored(HOLD);
-    if (info.away && !(hold && hold.id === info.id)) throw new Error("cardaway");
+    if (info.away && !(hold && hold.id === info.id)) throw new Error(Companions.home().some(c => (Companions.life(c.id) || {}).card) ? "cardhere" : "cardaway");
     if (!info.away) {
       hold = { id: hex(bytes(12)), name: info.name, figs: info.figs, life: unpack(info.pet, info.zoo) };
       localStorage.setItem(HOLD, JSON.stringify(hold));
