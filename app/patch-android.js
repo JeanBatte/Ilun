@@ -16,3 +16,10 @@ if (!xml.includes("neverForLocation")) {
 
 xml = fs.readFileSync(file, "utf8");
 if (!xml.includes("usesCleartextTraffic")) fs.writeFileSync(file, xml.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\""));
+
+const version = require("./package.json").version;
+const [major, minor, fix] = version.split(".").map(Number);
+const gradle = path.join(__dirname, "android", "app", "build.gradle");
+fs.writeFileSync(gradle, fs.readFileSync(gradle, "utf8")
+  .replace(/versionCode \d+/, "versionCode " + (major * 10000 + minor * 100 + fix))
+  .replace(/versionName "[^"]*"/, "versionName \"" + version + "\""));
