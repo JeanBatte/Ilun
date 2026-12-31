@@ -462,6 +462,7 @@ function text(str, x, y, color = "#efeaff", align = "left", size = 9) {
 }
 function box(x, y, w, h, fill, edge) { g.fillStyle = edge; g.fillRect(x, y, w, h); g.fillStyle = fill; g.fillRect(x + 1, y + 1, w - 2, h - 2); }
 
+const morning = () => { const s = Pet.s, h = hourNow(); if (!s.lightsOff || s.lastTouch < 3 * 3600 || h < 7.5 || h >= 20) return; s.lightsOff = false; Pet.do("idle", 2.6, "Mmh… bonjour !"); };
 const hourNow = () => { if (window.testHour != null) return window.testHour; const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 function cfg() { return Pet.s.cfg || (Pet.s.cfg = { dates: [], city: "", lat: null, lon: null, veil: false }); }
 function today() { if (window.testDate) return window.testDate; const d = new Date(); return [d.getDate(), d.getMonth() + 1, d.getFullYear()]; }
@@ -1491,7 +1492,7 @@ function frame(now) {
     D.update(game, dt);
     if (game.t <= 0) { const G = game; game = null; s.x = clamp(s.x, -56, 56); if (D.end) D.end(G); else Pet.played(D.result(G)); }
   } else {
-    Pet.tick(dt, speed);
+    Pet.tick(dt, speed); morning();
     updateVisit(dt);
     updateCouch(dt);
     updateRooms(dt); updateBugs(dt); updateAndre(dt); updateNet(dt); updatePal(dt); updateWeather(dt); updateParty(dt); updateDuel(dt);

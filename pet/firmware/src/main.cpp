@@ -55,7 +55,7 @@ SPIClass touchSpi(VSPI);
 XPT2046_Touchscreen touch(T_CS, T_IRQ);
 Preferences prefs;
 bool gone = false;
-#define FW_VERSION "0.4.2"
+#define FW_VERSION "0.4.3"
 char goneId[36] = "";
 Pet pet;
 
@@ -1699,6 +1699,14 @@ void readSerial() {
   if (pet.claude != C_NONE && millis() - lastClaude > 90000) pet.claude = C_NONE;
 }
 
+void morning() {
+  if (!pet.s.lightsOff || pet.s.lastTouch < 3 * 3600 || pet.busy()) return;
+  float h = hourNow();
+  if (h < 0 ? pet.s.lastTouch < 10 * 3600 : (h < 7.5f || h >= 20)) return;
+  pet.s.lightsOff = 0; pet.dirty = true;
+  pet.phase(A_IDLE, 2.6f, PICK("Mmh… bonjour !", "Bien dormi !"));
+}
+
 uint32_t splashT = 0;
 bool splashDrawn = false;
 void splashStart() { splashT = (millis() + 1500) | 1; splashDrawn = false; }
@@ -1774,7 +1782,7 @@ void loop() {
 
   if (game.type != G_NONE) updateGame(dt);
   else if (gone) { pet.act = A_IDLE; }
-  else { pet.company = visit.kind != V_NONE; pet.tick(dt); updateVisit(dt); updateCouch(dt); updateRooms(dt); updateBugs(dt); updateAndre(dt); }
+  else { pet.company = visit.kind != V_NONE; pet.tick(dt); morning(); updateVisit(dt); updateCouch(dt); updateRooms(dt); updateBugs(dt); updateAndre(dt); }
   catCell = 3;
 
   Act want = game.type != G_NONE ? game.anim : slideDir ? (slideDir > 0 ? A_RUNR : A_RUNL) : wake == 1 || wake == 3 ? A_SLEEP : couch > 0 && couch < 1 ? (couchDir > 0 ? A_RUNR : A_RUNL) : pet.act;
