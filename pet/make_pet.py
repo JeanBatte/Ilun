@@ -101,6 +101,11 @@ class Frame:
         self.fill(edge, rim)
         self.fill(mask, color)
 
+    def tint(self, mask, color):
+        for p in mask:
+            if self.px.get(p) in (FUR, FUR_HI):
+                self.px[p] = color
+
     def dots(self, cells, color, t, anchor=None):
         if not cells:
             return
@@ -121,6 +126,42 @@ STAGES = {
 }
 ST = STAGES["adult"]
 MARK = None
+COAT = None
+COAT_A, COAT_B = (1, 136, 254), (1, 145, 254)
+
+def coat_head(f, H):
+    if COAT == "tabby":
+        for a, b in (((96, 46), (96, 60)), ((84, 48), (87, 60)), ((108, 48), (105, 60)), ((47, 88), (60, 91)),
+                     ((49, 99), (61, 99)), ((145, 88), (132, 91)), ((143, 99), (131, 99))):
+            f.tint(mask_line(H([a, b]), 1.7), COAT_A)
+    elif COAT == "tortie":
+        f.tint(mask_poly(H(ellipse(70, 62, 22, 15))), COAT_A)
+        f.tint(mask_poly(H(ellipse(130, 100, 15, 11))), COAT_B)
+        f.tint(mask_poly(H(ellipse(122, 54, 11, 8))), COAT_B)
+
+def coat_body(f, P, rx, cy):
+    if COAT == "tabby":
+        for y in (cy - 9, cy + 2, cy + 13):
+            f.tint(mask_line(P([(96 - rx, y), (96 - rx + 11, y + 2)]), 1.7), COAT_A)
+            f.tint(mask_line(P([(96 + rx, y), (96 + rx - 11, y + 2)]), 1.7), COAT_A)
+    elif COAT == "tortie":
+        f.tint(mask_poly(P(ellipse(96 - rx + 9, cy - 5, 11, 10))), COAT_B)
+        f.tint(mask_poly(P(ellipse(96 + rx - 10, cy + 8, 11, 9))), COAT_A)
+
+def coat_tail(f, pts, w):
+    if COAT == "tabby":
+        for i in (3, 6, 9):
+            f.tint(mask_line(pts[i:i + 2], w), COAT_A)
+    elif COAT == "tortie":
+        f.tint(mask_line(pts[5:9], w), COAT_A)
+
+def coat_curl(f, P, bx, by, k):
+    if COAT == "tabby":
+        for dx in (-18, -2, 14, 28):
+            f.tint(mask_line(P([(bx + dx * k, by - 23 * k), (bx + (dx + 3) * k, by - 9 * k)]), 1.7), COAT_A)
+    elif COAT == "tortie":
+        f.tint(mask_poly(P(ellipse(bx - 10 * k, by - 10 * k, 14 * k, 10 * k))), COAT_A)
+        f.tint(mask_poly(P(ellipse(bx + 22 * k, by - 4 * k, 12 * k, 9 * k))), COAT_B)
 WINGS = HORNS = True
 ZOOM = 1.0
 GREY = (86, 82, 108)
@@ -253,6 +294,8 @@ def cat(dy=0.0, squash_k=0.0, look=(0, 0), blink=0.0, mouth="smile",
         f.part(mask_line(P(tp, tr), 4.6 * (0.6 + 0.4 * k)), FUR)
         f.part(mask_poly(P(grow([(166, 162), (178, 140), (188, 164), (177, 158)]), tr)), WING)
     draw_tail(f, P, tr, grow, k, cat_tail)
+    if SPECIES == "cat":
+        coat_tail(f, P(tp, tr), 4.6 * (0.6 + 0.4 * k))
 
     wing = [(70, 126), (26, 88), (28, 108), (20, 122), (33, 124), (37, 136),
             (47, 133), (53, 144), (62, 140), (70, 144)]
@@ -277,6 +320,7 @@ def cat(dy=0.0, squash_k=0.0, look=(0, 0), blink=0.0, mouth="smile",
     f.fill(mask_poly(P(ellipse(96, cy + 6, rx * 5 / 9, ry * 23 / 34))), BELLY)
     for y, w in ((cy - 6, rx / 3), (cy + 4, rx * 4 / 9), (cy + 14, rx / 3)):
         f.fill(mask_line(P([(96 - w, y), (96 + w, y)]), 1.9), RIM)
+    coat_body(f, P, rx, cy)
 
     for ang, pre in ((arm_l, ()), (arm_r, (mirror_x,)))[1 if paw else 0:]:
         f.part(mask_poly(P(ellipse(100 - rx, cy, 8 * k, 14 * k), rot(ang, 104 - rx, cy - 14 * k), *pre)), FUR)
@@ -287,6 +331,7 @@ def cat(dy=0.0, squash_k=0.0, look=(0, 0), blink=0.0, mouth="smile",
     f.part(mask_poly(P(ellipse(96, 86, 51, 43), t=head)), FUR)
     f.fill(mask_poly(P(ellipse(78, 60, 16, 5), t=head)), FUR_HI)
     ears_front(f, H, ears)
+    coat_head(f, H)
 
     for pre in ((), (mirror_x,)) if HORNS else ():
         horn = scale_pts([(73, 50), (69, 30), (74, 8), (81, 28), (85, 48)], 0.5 + 0.5 * ST["horn"], ST["horn"], 79, 50)
@@ -400,6 +445,7 @@ def curl(breath=0.0, yawn=False):
 
     f.part(mask_poly(P(ellipse(bx, by - breath, 44 * k, (25 + 2 * breath) * k))), FUR)
     f.fill(mask_poly(P(ellipse(bx + 6 * k, by - 12 * k - breath, 22 * k, 5 * k))), FUR_HI)
+    coat_curl(f, P, bx, by - breath, k)
     wing = scale_pts([(bx - 2, by - 20), (bx + 30, by - 34), (bx + 27, by - 21), (bx + 36, by - 13), (bx + 22, by - 9), (bx + 6, by - 8)],
                      0.5 + 0.5 * ST["wing"], 0.5 + 0.5 * ST["wing"], bx + 8, by - 12)
     if WINGS:
@@ -435,6 +481,7 @@ def curl(breath=0.0, yawn=False):
     f.part(mask_poly(P(ellipse(96, 86, 51, 43), head)), FUR)
     f.fill(mask_poly(P(ellipse(78, 60, 16, 5), head)), FUR_HI)
     ears_front(f, H, 0.5)
+    coat_head(f, H)
     for pre in ((), (mirror_x,)) if HORNS else ():
         horn = scale_pts([(73, 50), (69, 30), (74, 8), (81, 28), (85, 48)], 0.5 + 0.5 * ST["horn"], ST["horn"], 79, 50)
         f.part(mask_poly(P(horn, chain(*pre, head))), HORN, HORN_DK)

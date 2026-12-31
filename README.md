@@ -264,7 +264,7 @@ Then open `http://localhost:8765`.
 | `index.html` | Your companions, and Wi-Fi provisioning of a device over Web Bluetooth |
 | `simulator.html` | The device in the browser, with the same rules as the firmware |
 | `duo.html` | Two simulators side by side that talk to each other like two neighbouring devices, to try visits without hardware |
-| `editor.html` | The creator: species, colours, markings, the two human characters, the second companion, room colours and furniture. Changes save as you go and an Apply button confirms them |
+| `editor.html` | The creator: species, colours, tabby or tortoiseshell coat for cats, markings, the two human characters, the second companion, room colours and furniture. Changes save as you go and an Apply button confirms them |
 | `friends.html` | Friend cards, requests and the list of friends |
 | `travel.js` | Packs, encrypts and moves a companion from one screen to another |
 | `privacy.html` | What stays on your side and what goes online |

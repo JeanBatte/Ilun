@@ -16,7 +16,8 @@ const Character = (() => {
     const whisk = mix(fur, W, dark ? 0.55 : 0.7), rim = dark ? mix(fur, [190, 180, 230], 0.35) : mix(fur, K, 0.55);
     return { FUR: fur, FUR_HI: mix(fur, W, dark ? 0.14 : 0.25), RIM: rim, BELLY: mix(fur, W, dark ? 0.22 : 0.42), WING: wing, WING_DK: mix(wing, K, 0.36),
              HORN: horn, HORN_DK: mix(horn, K, 0.28), EYE: hex(c.eye), WHISK: whisk, MOUTH: dark ? whisk : rim,
-             GREY: mix(fur, [205, 205, 218], dark ? 0.32 : 0.6), MARK: hex(c.markColor) };
+             GREY: mix(fur, [205, 205, 218], dark ? 0.32 : 0.6), MARK: hex(c.markColor),
+             COAT: c.coat === "tortie" ? [217, 138, 60] : dark ? mix(fur, W, 0.3) : mix(fur, K, 0.45), COAT2: dark ? [233, 197, 143] : [44, 36, 46] };
   }
   function figColors(f) {
     const hair = hex(f.hair), skin = hex(f.skin), legs = hex(f.legs);
@@ -43,6 +44,7 @@ const Character = (() => {
   async function cat(cfg, stage, dir = "editor/") {
     const c = cfg.cat, colors = catColors(c);
     const cv = recolor(await image(`${dir}${c.species || "cat"}_${stage}_${+c.wings}${+c.horns}.png`), ROLES.cat, colors);
+    if (c.coat && (c.species || "cat") === "cat") cv.getContext("2d").drawImage(recolor(await image(`${dir}coat_${c.coat}_${stage}.png`), ROLES.cat, colors), 0, 0);
     if (c.mark) cv.getContext("2d").drawImage(recolor(await image(`${dir}mark_${c.mark}_${stage}.png`), ROLES.cat, colors), 0, 0);
     return cv;
   }

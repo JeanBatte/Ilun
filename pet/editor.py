@@ -22,6 +22,29 @@ MARKS = {
               (23, 15), (24, 15), (25, 15), (24, 16)],
 }
 
+COATS = ("tabby", "tortie")
+
+def coats():
+    for k, v in CAT.items():
+        setattr(m, k, v)
+    m.Frame.part.__defaults__ = (CAT["RIM"],)
+    m.SPECIES, m.MARK, m.WINGS, m.HORNS = "cat", None, True, True
+    for stage in m.STAGES:
+        m.set_stage(stage)
+        for name in COATS:
+            m.COAT = name
+            rows = cat_rows()
+            for r in rows:
+                for f in r:
+                    f.px = {p: c for p, c in f.px.items() if c in (m.COAT_A, m.COAT_B)}
+            fa.cells_png(OUT / f"coat_{name}_{stage}.png", rows, m.CW, m.CH, m.OX, m.OY)
+        m.COAT = None
+        print("ok coat", stage, flush=True)
+
+def roles():
+    (OUT / "roles.js").write_text("const ROLES = " + json.dumps({"cat": dict(CAT, MARK=MARK, COAT=m.COAT_A, COAT2=m.COAT_B), "fig": FIG,
+                                                                "marks": list(MARKS), "coats": list(COATS)}) + ";\n")
+
 def cat_rows():
     return [r + [m.Frame()] * (8 - len(r)) for r in m.sheet() + m.extras()]
 
@@ -49,6 +72,9 @@ def animals():
 def main():
     if "animals" in sys.argv:
         return animals()
+    if "coat" in sys.argv:
+        coats()
+        return roles()
     OUT.mkdir(exist_ok=True)
     ink = m.Frame.part.__defaults__
     for k, v in CAT.items():
@@ -79,8 +105,8 @@ def main():
         print("ok", name)
     if "fig" not in sys.argv:
         animals()
-    (OUT / "roles.js").write_text("const ROLES = "
-                                  + json.dumps({"cat": dict(CAT, MARK=MARK), "fig": FIG, "marks": list(MARKS)}) + ";\n")
+    coats()
+    roles()
 
 if __name__ == "__main__":
     main()

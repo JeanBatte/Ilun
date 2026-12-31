@@ -79,8 +79,9 @@ const SKIN = ["#f6d0b2", "#fbe3cf", "#e3b08a", "#c08a62", "#8a5a3e", "#5e3b28"];
 const CLOTH = ["#beb0ea", "#26aab8", "#3e5496", "#c67048", "#faf6ec", "#ff8fb1", "#2f2a36", "#e2574c", "#f2c230", "#5fae5a"];
 const EYES = ["#34283a", "#3468a8", "#4f8a4a", "#7a4a2a", "#8a8f98"];
 const MARKS = [["", "Aucune"], ["bolt", "Éclair"], ["star", "Étoile"], ["moon", "Lune"], ["heart", "Cœur"]];
+const COATS = [["", "Unie"], ["tabby", "Tigrée"], ["tortie", "Écaille de tortue"]];
 const CAT_FIELDS = [["fur", "Pelage", "color", FUR], ["eye", "Yeux", "color", BRIGHT], ["wing", "Accent", "color", BRIGHT], ["wings", "Ailes", "bool"],
-                    ["horns", "Cornes", "bool"], ["horn", "Couleur cornes", "color", BRIGHT], ["mark", "Marque", "pick", MARKS], ["markColor", "Couleur marque", "color", BRIGHT]];
+                    ["horns", "Cornes", "bool"], ["horn", "Couleur cornes", "color", BRIGHT], ["coat", "Robe du chat", "pick", COATS], ["mark", "Marque", "pick", MARKS], ["markColor", "Couleur marque", "color", BRIGHT]];
 const FIG_FIELDS = [["name", "Prénom", "text"], ["hair", "Cheveux", "color", HAIR], ["skin", "Peau", "color", SKIN], ["eye", "Yeux", "color", EYES], ["glasses", "Lunettes", "bool"],
                     ["top", "Haut", "color", CLOTH], ["legs", "Bas", "color", CLOTH], ["shoes", "Chaussures", "color", CLOTH]];
 
@@ -90,7 +91,7 @@ function field(obj, [key, label, type, choices]) {
   const set = v => { obj[key] = v; changed(); };
   if (type === "text") row.append(el("input", { type: "text", value: obj[key] || "", maxLength: 12, oninput: e => { obj[key] = e.target.value; persist(); } }));
   if (type === "bool") for (const [v, t] of [[true, "Oui"], [false, "Non"]]) row.append(el("button", { textContent: t, className: obj[key] === v ? "on" : "", onclick: () => set(v) }));
-  if (type === "pick") for (const [v, t] of choices) row.append(el("button", { textContent: t, className: obj[key] === v ? "on" : "", onclick: () => set(v) }));
+  if (type === "pick") for (const [v, t] of choices) row.append(el("button", { textContent: t, className: (obj[key] || "") === v ? "on" : "", onclick: () => set(v) }));
   if (type === "color") {
     for (const c of choices) { const b = el("button", { className: "sw" + (obj[key] === c ? " on" : ""), title: c, onclick: () => set(c) }); b.style.background = c; row.append(b); }
     row.append(el("input", { type: "color", value: obj[key], title: "Autre couleur", oninput: e => { obj[key] = e.target.value; refresh(); } }));

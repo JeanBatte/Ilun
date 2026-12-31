@@ -59,6 +59,6 @@ const Companions = (() => {
     save(c) { const d = read(), i = d.companions.findIndex(x => x.id === c.id); if (i >= 0) { d.companions[i] = c; write(d); } },
     remove(id) { const d = read(); d.companions = d.companions.filter(c => c.id !== id); write(d); localStorage.removeItem(lifeKey(id)); },
     life(id) { try { return JSON.parse(localStorage.getItem(lifeKey(id))); } catch (e) { return null; } },
-    intact: c => JSON.stringify(c.character, (k, v) => k === "species" && v === "cat" ? undefined : v) === JSON.stringify(Character.DEFAULT),
+    intact: c => JSON.stringify(c.character, (k, v) => (k === "species" && v === "cat") || (k === "coat" && !v) ? undefined : v) === JSON.stringify(Character.DEFAULT),
   };
 })();
