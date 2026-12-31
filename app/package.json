@@ -1,6 +1,6 @@
 {
   "name": "ilun-app",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Ilun companion app: creator, simulator and device setup",
   "license": "MIT",
   "private": true,
