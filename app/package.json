@@ -11,7 +11,9 @@
     "desktop": "node build-www.js && electron .",
     "windows": "node build-www.js && electron-builder --win portable --x64",
     "mac": "node build-www.js && electron-builder --mac dmg --arm64 --x64",
-    "ios": "node build-www.js && cap sync ios && node patch-ios.js"
+    "ios": "node build-www.js && cap sync ios && node patch-ios.js",
+    "web": "node build-www.js && node build-web.js",
+    "web:deploy": "npm run web && npx wrangler deploy"
   },
   "build": {
     "appId": "com.akaziasit.ilun",
