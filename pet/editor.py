@@ -20,9 +20,24 @@ MARKS = {
     "moon": [(24, 13), (25, 13), (23, 14), (24, 14), (23, 15), (23, 16), (24, 16), (24, 17), (25, 17)],
     "heart": [(22, 13), (23, 13), (25, 13), (26, 13), (22, 14), (23, 14), (24, 14), (25, 14), (26, 14),
               (23, 15), (24, 15), (25, 15), (24, 16)],
+    "diamond": [(24, 13), (23, 14), (24, 14), (25, 14), (22, 15), (23, 15), (24, 15), (25, 15), (26, 15),
+                (23, 16), (24, 16), (25, 16), (24, 17)],
+    "paw": [(22, 13), (24, 12), (26, 13), (23, 15), (24, 15), (25, 15), (23, 16), (24, 16), (25, 16), (24, 14)],
+}
+ACC_A, ACC_B = key(16), key(17)
+box = lambda x0, x1, y0, y1: [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+ring = lambda x0, x1, y0, y1: [p for p in box(x0, x1, y0, y1) if p[0] in (x0, x1) or p[1] in (y0, y1)]
+ACCS = {
+    "bow": ([(31, 9), (31, 10), (31, 11), (32, 10), (34, 10), (35, 9), (35, 10), (35, 11), (32, 9), (32, 11), (34, 9), (34, 11)], [(33, 10)]),
+    "flower": ([(13, 11), (14, 11), (12, 12), (15, 12), (12, 13), (15, 13), (13, 14), (14, 14)], [(13, 12), (14, 12), (13, 13), (14, 13)]),
+    "crown": (box(19, 28, 9, 10) + [(19, 8), (19, 7), (22, 8), (25, 8), (28, 8), (28, 7), (23, 7), (24, 7), (23, 8), (24, 8)], [(21, 10), (26, 10), (23, 6), (24, 6)]),
+    "beanie": (box(21, 26, 7, 7) + box(19, 28, 8, 8) + box(17, 30, 9, 11), box(17, 30, 12, 12) + box(23, 24, 5, 6)),
+    "glasses": (ring(15, 21, 19, 26) + ring(26, 32, 19, 26) + box(22, 25, 22, 22), []),
+    "collar": (box(17, 30, 31, 32), [(23, 33), (24, 33), (23, 34), (24, 34)]),
+    "scarf": (box(16, 31, 30, 32) + box(27, 29, 33, 36), box(16, 31, 31, 31) + [(27, 35), (28, 35), (29, 35)]),
 }
 
-COATS = ("tabby", "tortie")
+COATS = ("tabby", "tortie", "spots", "mask", "bicolor", "patch")
 
 def coats():
     for k, v in CAT.items():
@@ -42,8 +57,35 @@ def coats():
         print("ok coat", stage, flush=True)
 
 def roles():
-    (OUT / "roles.js").write_text("const ROLES = " + json.dumps({"cat": dict(CAT, MARK=MARK, COAT=m.COAT_A, COAT2=m.COAT_B), "fig": FIG,
-                                                                "marks": list(MARKS), "coats": list(COATS)}) + ";\n")
+    (OUT / "roles.js").write_text("const ROLES = " + json.dumps({"cat": dict(CAT, MARK=MARK, COAT=m.COAT_A, COAT2=m.COAT_B, ACC=ACC_A, ACC2=ACC_B), "fig": FIG,
+                                                                "marks": list(MARKS), "coats": list(COATS), "accs": list(ACCS)}) + ";\n")
+
+def extra(job):
+    kind, name, stage = job
+    for k, v in CAT.items():
+        setattr(m, k, v)
+    m.Frame.part.__defaults__ = (CAT["RIM"],)
+    m.SPECIES, m.MARK, m.COAT, m.ACC, m.WINGS, m.HORNS = "cat", None, None, None, kind != "acc", kind != "acc"
+    m.set_stage(stage)
+    if kind == "coat":
+        m.COAT, keep = name, (m.COAT_A, m.COAT_B)
+    elif kind == "mark":
+        m.MARK, keep = (MARKS[name], MARK), (MARK,)
+    else:
+        m.ACC, keep = [(ACCS[name][0], ACC_A), (ACCS[name][1], ACC_B)], (ACC_A, ACC_B)
+    rows = cat_rows()
+    for r in rows:
+        for f in r:
+            f.px = {p: c for p, c in f.px.items() if c in keep}
+    fa.cells_png(OUT / f"{kind}_{name}_{stage}.png", rows, m.CW, m.CH, m.OX, m.OY)
+    return f"{kind} {name} {stage}"
+
+def extras(names):
+    from multiprocessing import Pool
+    jobs = [(kind, name, stage) for kind, group in (("coat", COATS), ("mark", MARKS), ("acc", ACCS)) for name in group if name in names for stage in m.STAGES]
+    with Pool() as pool:
+        for done in pool.imap_unordered(extra, jobs):
+            print("ok", done, flush=True)
 
 def cat_rows():
     return [r + [m.Frame()] * (8 - len(r)) for r in m.sheet() + m.extras()]
@@ -72,6 +114,9 @@ def animals():
 def main():
     if "animals" in sys.argv:
         return animals()
+    if "extras" in sys.argv:
+        extras(sys.argv[2:] if len(sys.argv) > 2 and sys.argv[1] == "extras" else list(COATS) + list(MARKS) + list(ACCS))
+        return roles()
     if "coat" in sys.argv:
         coats()
         return roles()
@@ -106,6 +151,7 @@ def main():
     if "fig" not in sys.argv:
         animals()
     coats()
+    extras(list(ACCS))
     roles()
 
 if __name__ == "__main__":

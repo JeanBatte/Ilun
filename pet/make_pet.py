@@ -138,6 +138,17 @@ def coat_head(f, H):
         f.tint(mask_poly(H(ellipse(70, 62, 22, 15))), COAT_A)
         f.tint(mask_poly(H(ellipse(130, 100, 15, 11))), COAT_B)
         f.tint(mask_poly(H(ellipse(122, 54, 11, 8))), COAT_B)
+    elif COAT == "spots":
+        for x, y, r in ((66, 58, 7), (120, 52, 6), (140, 84, 6), (56, 104, 5), (100, 66, 4)):
+            f.tint(mask_poly(H(ellipse(x, y, r, r - 1))), COAT_A)
+    elif COAT == "mask":
+        f.tint(mask_poly(H(ellipse(96, 100, 31, 25))), COAT_A)
+    elif COAT == "bicolor":
+        f.tint(mask_poly(H(ellipse(96, 122, 30, 17))), COAT_B)
+        f.tint(mask_line(H([(96, 54), (96, 104)]), 4.5), COAT_B)
+    elif COAT == "patch":
+        f.tint(mask_poly(H(ellipse(71, 91, 19, 17))), COAT_A)
+        f.tint(mask_poly(H(ellipse(128, 52, 12, 8))), COAT_B)
 
 def coat_body(f, P, rx, cy):
     if COAT == "tabby":
@@ -147,6 +158,11 @@ def coat_body(f, P, rx, cy):
     elif COAT == "tortie":
         f.tint(mask_poly(P(ellipse(96 - rx + 9, cy - 5, 11, 10))), COAT_B)
         f.tint(mask_poly(P(ellipse(96 + rx - 10, cy + 8, 11, 9))), COAT_A)
+    elif COAT == "spots":
+        for dx, dy, r in ((-rx + 7, -8, 5), (rx - 8, -2, 5), (-rx + 10, 10, 4), (rx - 6, 14, 4)):
+            f.tint(mask_poly(P(ellipse(96 + dx, cy + dy, r, r))), COAT_A)
+    elif COAT == "patch":
+        f.tint(mask_poly(P(ellipse(96 + rx - 9, cy + 4, 12, 13))), COAT_A)
 
 def coat_tail(f, pts, w):
     if COAT == "tabby":
@@ -154,6 +170,13 @@ def coat_tail(f, pts, w):
             f.tint(mask_line(pts[i:i + 2], w), COAT_A)
     elif COAT == "tortie":
         f.tint(mask_line(pts[5:9], w), COAT_A)
+    elif COAT == "spots":
+        for i in (4, 8):
+            f.tint(mask_line(pts[i:i + 2], w * 0.7), COAT_A)
+    elif COAT == "mask":
+        f.tint(mask_line(pts[6:], w), COAT_A)
+    elif COAT == "bicolor":
+        f.tint(mask_line(pts[9:], w), COAT_B)
 
 def coat_curl(f, P, bx, by, k):
     if COAT == "tabby":
@@ -162,6 +185,12 @@ def coat_curl(f, P, bx, by, k):
     elif COAT == "tortie":
         f.tint(mask_poly(P(ellipse(bx - 10 * k, by - 10 * k, 14 * k, 10 * k))), COAT_A)
         f.tint(mask_poly(P(ellipse(bx + 22 * k, by - 4 * k, 12 * k, 9 * k))), COAT_B)
+    elif COAT == "spots":
+        for dx, dy in ((-16, -12), (4, -16), (24, -8), (-2, 2)):
+            f.tint(mask_poly(P(ellipse(bx + dx * k, by + dy * k, 5 * k, 4 * k))), COAT_A)
+    elif COAT == "patch":
+        f.tint(mask_poly(P(ellipse(bx + 16 * k, by - 8 * k, 15 * k, 11 * k))), COAT_A)
+ACC = None
 WINGS = HORNS = True
 ZOOM = 1.0
 GREY = (86, 82, 108)
@@ -341,6 +370,8 @@ def cat(dy=0.0, squash_k=0.0, look=(0, 0), blink=0.0, mouth="smile",
 
     if MARK:
         f.dots(MARK[0], MARK[1], head)
+    for cells, colour in ACC or ():
+        f.dots(cells, colour, head, (24, 15))
 
     for x0 in (16, 27):
         iris, pupil, shine = eye_cells(x0, 20, look, blink)
@@ -489,6 +520,8 @@ def curl(breath=0.0, yawn=False):
         f.fill(mask_poly(P(ellipse(96, 110, 19, 11), head)), GREY)
     if MARK:
         f.dots(MARK[0], MARK[1], head)
+    for cells, colour in ACC or ():
+        f.dots(cells, colour, head, (24, 15))
     for x0 in (16, 27):
         iris, _, _ = eye_cells(x0, 20, (0, 0), 2 if yawn else 1)
         f.dots(iris, EYE, head, (x0 + 2, 23))

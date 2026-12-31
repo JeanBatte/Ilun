@@ -2,8 +2,9 @@ const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const HEX = /^#[0-9a-f]{6}$/i;
 const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const SPECIES = ["cat", "dog", "rabbit", "mouse", "bird", "iguana", "spider"];
-const MARKS = ["", "bolt", "star", "moon", "heart"], COATS = ["", "tabby", "tortie"];
-const CAT_COLORS = ["fur", "eye", "accent", "horn", "markColor"], FIG_COLORS = ["hair", "skin", "eye", "top", "legs", "shoes"];
+const MARKS = ["", "bolt", "star", "moon", "heart", "diamond", "paw"], COATS = ["", "tabby", "tortie", "spots", "mask", "bicolor", "patch"];
+const ACCS = ["", "bow", "flower", "crown", "beanie", "glasses", "collar", "scarf"];
+const CAT_COLORS = ["fur", "eye", "accent", "horn", "markColor", "belly", "coatColor", "coatColor2", "accColor", "accColor2"], FIG_COLORS = ["hair", "skin", "eye", "top", "legs", "shoes"];
 const ROOMS = [
   ["living room", ["walls", "accent wall", "sofa", "floor", "rug"]],
   ["kitchen", ["walls", "coloured wall", "dresser", "floor"]],
@@ -24,9 +25,11 @@ Fields, all optional. Include only what should change.
 - "name": the pet's name, 12 characters at most. Only when the user asks for a name.
 - "species": one of ${SPECIES.join(", ")}.
 - "fur", "eye", "accent": colours as #rrggbb. The accent colours a secondary part: tail tip, ears, crest or wings.
-- "coat": "" for plain, "tabby" for stripes, "tortie" for tortoiseshell patches. Cats only.
+- "belly": the colour of the belly when it differs from the fur, such as a white belly.
+- "coat": the pattern of the fur, for any species: "" plain, "tabby" stripes, "tortie" tortoiseshell patches, "spots" round spots, "mask" a darker face and tail like a Siamese, "bicolor" a blaze on the nose with a light muzzle and tail tip, "patch" a patch over one eye and one on the side. "coatColor" is the colour of the pattern and "coatColor2" its second colour: set them to what you see or what is asked, for example white for the blaze of a black and white cat.
+- "acc": something worn, one of "", "bow", "flower", "crown", "beanie", "glasses", "collar", "scarf". "accColor" is its colour and "accColor2" the colour of its detail. Use it when the photo shows one or the user asks, or when it suits a character the user describes, such as a crown for a king.
 - "wings", "horns": true or false. They are fantasy features: false for a real animal unless the user asks. "horn" is their colour.
-- "mark": a mark on the forehead, one of "", "bolt", "star", "moon", "heart". "markColor" is its colour.
+- "mark": a mark on the forehead, one of "", "bolt", "star", "moon", "heart", "diamond", "paw". "markColor" is its colour.
 - "people": up to two objects { "who": 0 for the adult or 1 for the child, "name", "hair", "skin", "eye", "top", "legs", "shoes" as #rrggbb, "glasses" true or false }.
 - "rooms": a list of { "room": number, "part": number, "color": "#rrggbb" }. Rooms and their parts:
 ${ROOMS.map(([name, parts], n) => `  ${n} ${name}: ${parts.map((p, i) => `${i} ${p}`).join(", ")}`).join("\n")}
@@ -60,7 +63,7 @@ const num = value => Number.isFinite(value) ? Math.max(-400, Math.min(400, Math.
 const prune = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 function clean(out) {
-  const cat = prune({ species: pick(out.species, SPECIES), coat: pick(out.coat, COATS), mark: pick(out.mark, MARKS), wings: flag(out.wings), horns: flag(out.horns),
+  const cat = prune({ species: pick(out.species, SPECIES), coat: pick(out.coat, COATS), acc: pick(out.acc, ACCS), mark: pick(out.mark, MARKS), wings: flag(out.wings), horns: flag(out.horns),
                       ...Object.fromEntries(CAT_COLORS.map(k => [k, color(out[k])])) });
   const figs = [{}, {}];
   for (const p of Array.isArray(out.people) ? out.people.slice(0, 2) : []) {

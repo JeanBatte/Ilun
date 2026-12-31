@@ -17,7 +17,11 @@ const Character = (() => {
     return { FUR: fur, FUR_HI: mix(fur, W, dark ? 0.14 : 0.25), RIM: rim, BELLY: mix(fur, W, dark ? 0.22 : 0.42), WING: wing, WING_DK: mix(wing, K, 0.36),
              HORN: horn, HORN_DK: mix(horn, K, 0.28), EYE: hex(c.eye), WHISK: whisk, MOUTH: dark ? whisk : rim,
              GREY: mix(fur, [205, 205, 218], dark ? 0.32 : 0.6), MARK: hex(c.markColor),
-             COAT: c.coat === "tortie" ? [217, 138, 60] : dark ? mix(fur, W, 0.3) : mix(fur, K, 0.45), COAT2: dark ? [233, 197, 143] : [44, 36, 46] };
+             COAT: c.coat === "tortie" ? [217, 138, 60] : dark ? mix(fur, W, 0.3) : mix(fur, K, 0.45), COAT2: dark ? [233, 197, 143] : [44, 36, 46],
+             ACC: hex(c.accColor || (c.acc === "crown" ? "#ffd84a" : "#e0483c")), ACC2: hex(c.accColor2 || (c.acc === "crown" ? "#e0483c" : "#ffd84a")),
+             ...(c.coat === "bicolor" ? { COAT2: 0.3 * fur[0] + 0.59 * fur[1] + 0.11 * fur[2] > 200 ? [196, 150, 104] : [248, 246, 240] } : {}),
+             ...(c.belly ? { BELLY: hex(c.belly) } : {}), ...(c.coatColor ? { COAT: hex(c.coatColor) } : {}), ...(c.coatColor2 ? { COAT2: hex(c.coatColor2) } : {}),
+             ...(c.coat === "bicolor" && c.coatColor ? { COAT2: hex(c.coatColor) } : {}) };
   }
   function figColors(f) {
     const hair = hex(f.hair), skin = hex(f.skin), legs = hex(f.legs);
@@ -41,11 +45,23 @@ const Character = (() => {
     return cv;
   }
 
+  function onFur(base, over) {
+    const cv = document.createElement("canvas"); cv.width = over.width; cv.height = over.height;
+    const g = cv.getContext("2d"); g.drawImage(over, 0, 0);
+    const b = document.createElement("canvas"); b.width = base.width; b.height = base.height;
+    const bg = b.getContext("2d"); bg.drawImage(base, 0, 0);
+    const d = g.getImageData(0, 0, cv.width, cv.height), p = d.data, q = bg.getImageData(0, 0, cv.width, cv.height).data;
+    const fur = [ROLES.cat.FUR, ROLES.cat.FUR_HI].map(v => v[0] << 16 | v[1] << 8 | v[2]);
+    for (let i = 0; i < p.length; i += 4) if (p[i + 3] && !(q[i + 3] && fur.includes(q[i] << 16 | q[i + 1] << 8 | q[i + 2]))) p[i + 3] = 0;
+    g.putImageData(d, 0, 0);
+    return cv;
+  }
   async function cat(cfg, stage, dir = "editor/") {
-    const c = cfg.cat, colors = catColors(c);
-    const cv = recolor(await image(`${dir}${c.species || "cat"}_${stage}_${+c.wings}${+c.horns}.png`), ROLES.cat, colors);
-    if (c.coat && (c.species || "cat") === "cat") cv.getContext("2d").drawImage(recolor(await image(`${dir}coat_${c.coat}_${stage}.png`), ROLES.cat, colors), 0, 0);
-    if (c.mark) cv.getContext("2d").drawImage(recolor(await image(`${dir}mark_${c.mark}_${stage}.png`), ROLES.cat, colors), 0, 0);
+    const c = cfg.cat, colors = catColors(c), sp = c.species || "cat";
+    const base = await image(`${dir}${sp}_${stage}_${+c.wings}${+c.horns}.png`), cv = recolor(base, ROLES.cat, colors), g = cv.getContext("2d");
+    if (c.coat && ROLES.coats.includes(c.coat)) { const over = await image(`${dir}coat_${c.coat}_${stage}.png`); g.drawImage(recolor(sp === "cat" ? over : onFur(base, over), ROLES.cat, colors), 0, 0); }
+    if (c.mark && ROLES.marks.includes(c.mark)) g.drawImage(recolor(await image(`${dir}mark_${c.mark}_${stage}.png`), ROLES.cat, colors), 0, 0);
+    if (c.acc && ROLES.accs.includes(c.acc)) g.drawImage(recolor(await image(`${dir}acc_${c.acc}_${stage}.png`), ROLES.cat, colors), 0, 0);
     return cv;
   }
   async function fig(cfg, n, dir = "editor/") {
