@@ -24,7 +24,7 @@ Working and tried, on the prototype or in the simulator:
 - the Claude Code link, Wi-Fi setup, real time and over-the-air updates
 - the back LED glow, the BOOT button, Bluetooth provisioning and screen dimming in a dark room
 - the simulator and the creator, with seven species
-- in the creator, a photo of your animal or a few words fill the settings in, and more words retouch the result. A vision model hosted by Cloudflare reads them through the relay and answers with settings only, no image is generated. Tried with written requests and drawn test pictures, not yet with real photos
+- in the creator, a photo of your animal or a few words fill the settings in, and more words retouch the result. A vision model hosted by Cloudflare reads them through the relay and answers with settings only, no image is generated. Tried on the site with written requests and with a photo taken from an Android phone
 - a finer grooming animation, and family visits at least once every 30 to 60 minutes awake
 - shop objects: a travel crate, a litter box, a toy, a kibble robot and a cat flap
 - the garden notebook: small creatures pass through the garden, catch them with a tap
