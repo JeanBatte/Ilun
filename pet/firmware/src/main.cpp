@@ -1720,7 +1720,7 @@ bool splash(uint32_t now) {
 }
 
 void save() { if (gone) { pet.dirty = false; lastSave = millis(); return; }
-  prefs.putBytes("pet", &pet.s, sizeof(Saved)); pet.dirty = false; lastSave = millis(); }
+  prefs.putBytes("pet", &pet.s, sizeof(Saved)); prefs.putFloat("vis", pet.visT); pet.dirty = false; lastSave = millis(); }
 void load() {
   Saved d;
   size_t len = prefs.getBytesLength("pet");
@@ -1749,6 +1749,7 @@ void setup() {
   prefs.begin("chat", false);
   zoo = prefs.getUInt("zoo2", prefs.getUShort("zoo", 0));
   load();
+  pet.visT = constrain(prefs.getFloat("vis", 300), 20.0f, 1200.0f);
   if (prefs.isKey("away")) { gone = true; prefs.getString("away", goneId, sizeof(goneId)); }
   loadSettings();
 #ifdef ILUN_LAB

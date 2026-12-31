@@ -57,7 +57,7 @@ class Pet {
  public:
   Saved s;
   Act act = A_IDLE;
-  float actT = 2, x = 0, deedT = 999, pets = 0, bubbleT = 0, desk = 0, surT = 400, visT = 900;
+  float actT = 2, x = 0, deedT = 999, pets = 0, bubbleT = 0, desk = 0, surT = 400, visT = 300;
   Deed lastDeed = D_NONE;
   bool absent = false, company = false;
   Stage seen = S_BABY;
@@ -197,11 +197,11 @@ class Pet {
       if (s.total >= s.nextRare) { s.nextRare = s.total + rnd(450, 700) * 3600; dirty = true; return special(true); }
       if (s.total >= s.nextDaily) { s.nextDaily = s.total + rnd(18, 30) * 3600; dirty = true; return special(false); }
     }
+    if (visT <= 0 && !hungry && !s.sick && claude != C_WAITING) return surprise(true);
     if (!hungry && claude == C_WORKING && rnd() < 0.7f)
       return phase(A_WORK, 5, rnd() < 0.2f ? PICK("Tu gères !", "Belle avancée.", "Bonne équipe, nous deux.", "Ça prend forme !") : nullptr);
     if (!hungry && claude == C_WAITING && rnd() < 0.65f)
       return phase(A_WAITING, 2.4f, PICK("Claude a une question.", "On a besoin de toi !", "Psst… par ici."));
-    if (visT <= 0 && !hungry && !s.sick) return surprise(true);
     if (surT <= 0 && !hungry && !s.sick) { surT = rnd(360, 2700) * (day == DM_CHATTY ? 0.5f : 1); return surprise(); }
     float lonely = min(1.0f, s.lastTouch / 900);
     enum { W_IDLE, W_LOOK, W_WANDER, W_ASK, W_MISCHIEF, W_ATTENTION, W_GROOM, W_SULK, W_NAP, W_WISE, W_COUNT };
@@ -264,7 +264,7 @@ class Pet {
     int u = U_WORD;
     for (int k = 0; k < U_COUNT; k++) if ((r -= w[k]) <= 0) { u = k; break; }
     if (family) u = random(5) < 3 ? U_IANSA : U_VISIT;
-    if (u == U_IANSA || u == U_VISIT) visT = rnd(1800, 3600);
+    if (u == U_IANSA || u == U_VISIT) visT = rnd(600, 1200);
     qn = 0;
     switch (u) {
       case U_GIFT:
