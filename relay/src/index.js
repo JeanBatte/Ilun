@@ -1,10 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
+import { imagine, validPhoto, MAX_PHOTO, MAX_PROMPT } from "./imagine.js";
 
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const KINDS = new Set(["hello", "ask", "yes", "no", "back", "bye", "duel", "tap"]);
 const STAGES = ["baby", "young", "adult", "elder"];
 const FIELDS = ["t", "look", "room", "memo", "gift", "n", "wait", "ms"];
 const TRIP_DAYS = 30, MAX_BOX = 250000;
+const IDEAS_EACH = 30, IDEAS_ALL = 120;
 const MAX_FRIENDS = 20, MAX_CARDS = 20, CARD_DAYS = 7, IDLE_DAYS = 180, DAY = 86400000;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS", "Access-Control-Allow-Headers": "Authorization,Content-Type", "Access-Control-Max-Age": "86400" };
 
@@ -264,6 +266,17 @@ export class Trip extends DurableObject {
   }
 }
 
+export class Quota extends DurableObject {
+  async take(limit) {
+    const n = (await this.ctx.storage.get("n")) || 0;
+    if (n >= limit) return false;
+    await this.ctx.storage.put("n", n + 1);
+    if (!n) await this.ctx.storage.setAlarm(Date.now() + 2 * DAY);
+    return true;
+  }
+  async alarm() { await this.ctx.storage.deleteAll(); }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -272,7 +285,7 @@ export default {
     let body = {};
     if (request.method === "POST") {
       const text = await request.text();
-      if (text.length > (parts[0] === "trip" ? MAX_BOX + 200 : 3000)) return fail(413, "size");
+      if (text.length > (parts[0] === "trip" ? MAX_BOX + 200 : parts[0] === "imagine" ? MAX_PHOTO + 6000 : 3000)) return fail(413, "size");
       try { body = text ? JSON.parse(text) : {}; } catch (e) { return fail(400, "json"); }
     }
     if (!parts.length) return json({ service: "ilun-relay" });
@@ -282,6 +295,19 @@ export default {
         if (secret) return json({ code, key: secret });
       }
       return fail(503, "retry");
+    }
+    if (parts[0] === "imagine") {
+      if (request.method !== "POST" || parts.length !== 1) return fail(404, "route");
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, MAX_PROMPT) : "";
+      if (body.photo !== undefined && !validPhoto(body.photo)) return fail(400, "photo");
+      if (!body.photo && !prompt) return fail(400, "empty");
+      const day = new Date().toISOString().slice(0, 10), quota = name => env.QUOTA.get(env.QUOTA.idFromName(day + "|" + name));
+      if (!await quota(await digest(request.headers.get("CF-Connecting-IP") || "none")).take(IDEAS_EACH)) return fail(429, "quota");
+      if (!await quota("all").take(IDEAS_ALL)) return fail(429, "busy");
+      try {
+        const look = await imagine(env.AI, { photo: body.photo, prompt, now: body.now, lang: body.lang });
+        return look ? json(look) : fail(502, "ai");
+      } catch (e) { return fail(502, "ai"); }
     }
     if (parts[0] === "trip") {
       if (!validTrip(parts[1]) || parts.length > 3) return fail(404, "route");

@@ -34,6 +34,15 @@
   .tabs { display: flex; gap: 6px; margin: 16px 0 0; border-bottom: 1px solid #2f2a40; padding-bottom: 12px; }
   .tabs button { padding: 7px 14px; }
   #form h2:first-child { border-top: 0; margin-top: 8px; }
+  .idea { margin-top: 16px; padding: 12px 14px 14px; background: #211e2c; border: 1px solid #2f2a40; border-radius: 10px; }
+  .idea h2 { border-top: 0; margin: 0 0 6px; padding-top: 0; }
+  .idea textarea { display: block; width: 100%; box-sizing: border-box; min-height: 64px; margin-top: 10px; resize: vertical; font: inherit; background: #15131c; color: #e8e4f6; border: 1px solid #544c73; border-radius: 6px; padding: 8px 10px; }
+  .idea img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid #544c73; }
+  .idea input[type=file] { display: none; }
+  .idea button:disabled { opacity: .5; cursor: default; }
+  #idea-say { margin-top: 10px; min-height: 20px; }
+  #idea-say.bad { color: #ffb08a; }
+  #idea-say.good { color: #7be08a; }
 </style>
 </head>
 <body>
@@ -52,6 +61,19 @@
     <button id="try">Le voir vivre</button><button class="go" id="apply">Appliquer</button>
   </div>
   <p class="hint" id="saved" style="margin-top: 10px">Tout est enregistré.</p>
+  <div class="idea">
+    <h2>Avec une photo ou quelques mots</h2>
+    <p class="hint">Montrez votre animal ou une pièce, ou décrivez ce que vous imaginez. Les réglages se remplissent tout seuls, et vous les retouchez ensuite.</p>
+    <div class="row">
+      <button id="idea-pick">Choisir une photo</button><button id="idea-shoot">Prendre une photo</button>
+      <img id="idea-thumb" alt="" hidden><button id="idea-drop" hidden>Retirer la photo</button>
+      <input type="file" id="idea-file" accept="image/*"><input type="file" id="idea-cam" accept="image/*" capture="environment">
+    </div>
+    <textarea id="idea-text" maxlength="600" placeholder="Un chat roux tigré aux yeux verts, une cuisine bleu canard…"></textarea>
+    <div class="row"><button class="go" id="idea-go">Proposer</button><button id="idea-undo" hidden>Revenir en arrière</button></div>
+    <p class="hint" id="idea-say"></p>
+    <p class="hint">La photo est réduite sur votre appareil, lue une fois, puis oubliée : elle n'est pas conservée. <a href="privacy.html">En savoir plus</a></p>
+  </div>
   <div class="tabs" id="tabs"></div>
   <div id="form"></div>
 </div>
@@ -59,6 +81,7 @@
 <script src="editor/character.js"></script>
 <script src="decor.js"></script>
 <script src="companions.js"></script>
+<script src="friends.js"></script>
 <script>
 const cv = document.getElementById("lcd"), g = cv.getContext("2d");
 g.imageSmoothingEnabled = false;
@@ -199,6 +222,88 @@ document.getElementById("p-ilun").onclick = () => preset({});
 document.getElementById("p-iansa").onclick = () => preset({ name: "Iansã", cat: { fur: "#7c8294", eye: "#60e8d0", wing: "#4896ec", horn: "#e8eef8", mark: "bolt", markColor: "#ffe066" } });
 document.getElementById("apply").onclick = () => { persist(true); note(`Les nouveaux réglages de ${cfg.name || "votre compagnon"} sont appliqués ✓`, true); };
 document.getElementById("try").onclick = () => { persist(true); location.href = "simulator.html?c=" + me.id; };
+
+const idea = { photo: null, before: null, busy: false };
+const ideaEl = id => document.getElementById("idea-" + id);
+const ideaSay = (text, kind = "") => { ideaEl("say").textContent = text; ideaEl("say").className = "hint " + kind; };
+const IDEA_WORDS = { quota: "Vous avez atteint la limite du jour. Revenez demain !", busy: "Beaucoup de monde aujourd'hui : la limite commune est atteinte. Revenez demain !",
+                     photo: "Cette photo n'a pas pu être lue. Essayez-en une autre.", size: "Cette photo est trop lourde. Essayez-en une autre.",
+                     empty: "Ajoutez une photo ou quelques mots.", ai: "La proposition n'a pas abouti. Réessayez dans un instant.", net: "Pas de connexion pour le moment. Réessayez dans un instant." };
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, 512 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.82);
+  } finally { URL.revokeObjectURL(url); }
+}
+function ideaPhoto(data) {
+  idea.photo = data;
+  ideaEl("thumb").hidden = ideaEl("drop").hidden = !data;
+  if (data) ideaEl("thumb").src = data;
+}
+async function ideaFile(e) {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try { ideaPhoto(await shrink(file)); ideaSay("Photo prête. Ajoutez quelques mots si vous voulez, puis « Proposer »."); }
+  catch (err) { ideaPhoto(null); ideaSay(IDEA_WORDS.photo, "bad"); }
+}
+function ideaNow() {
+  const c = cfg.cat;
+  return { name: cfg.name, species: c.species || "cat", fur: c.fur, eye: c.eye, accent: c.wing, coat: c.coat || "", wings: !!c.wings, horns: !!c.horns, horn: c.horn, mark: c.mark || "", markColor: c.markColor,
+           people: cfg.figs.map((f, who) => ({ who, name: f.name, hair: f.hair, skin: f.skin, eye: f.eye, top: f.top, legs: f.legs, shoes: f.shoes, glasses: !!f.glasses })),
+           rooms: Object.entries(me.decor || {}).flatMap(([room, parts]) => Object.entries(parts).filter(([k]) => k !== "removed").map(([part, color]) => ({ room: +room, part: +part, color }))) };
+}
+function ideaApply(look) {
+  const cat = { ...(look.cat || {}) }, was = cfg.cat.species || "cat";
+  if ("accent" in cat) { cat.wing = cat.accent; delete cat.accent; }
+  if (cat.species && cat.species !== was) {
+    const natural = Character.SPECIES.find(e => e[0] === cat.species)[3];
+    Object.assign(cfg.cat, natural, cat.species === "cat" ? {} : { wings: false, horns: false });
+  }
+  Object.assign(cfg.cat, cat);
+  if ((cfg.cat.species || "cat") !== "cat") delete cfg.cat.coat;
+  if (look.name) cfg.name = look.name;
+  (look.figs || []).forEach((f, n) => { if (cfg.figs[n]) Object.assign(cfg.figs[n], f); });
+  for (const r of look.rooms || []) { if (Decor.KEYS[r.room] && Decor.KEYS[r.room][r.part]) (me.decor[r.room] || (me.decor[r.room] = {}))[r.part] = r.color; }
+  rooms = Decor.rooms(me.decor);
+  return Object.keys(cat).length + (look.name ? 1 : 0) + (look.figs || []).reduce((n, f) => n + Object.keys(f).length, 0) + (look.rooms || []).length;
+}
+async function ideaGo() {
+  const prompt = ideaEl("text").value.trim();
+  if (idea.busy) return;
+  if (!idea.photo && !prompt) return ideaSay(IDEA_WORDS.empty, "bad");
+  idea.busy = true; ideaEl("go").disabled = true; ideaSay(idea.photo ? "Je regarde la photo…" : "Je réfléchis…");
+  try {
+    const res = await fetch(Friends.relay + "/imagine", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photo: idea.photo || undefined, prompt, now: ideaNow(), lang: "fr" }) });
+    const look = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(look.error || "ai");
+    const before = JSON.stringify({ character: me.character, decor: me.decor, pal });
+    const n = ideaApply(look);
+    if (n) { idea.before = before; ideaEl("undo").hidden = false; }
+    if (look.rooms && look.rooms.length && !Object.keys(look.cat || {}).length) { tab = "Décors"; room = look.rooms[0].room; }
+    changed();
+    ideaPhoto(null); ideaEl("text").value = "";
+    ideaEl("text").placeholder = "Une retouche ? « Plus clair », « des yeux bleus », « un salon vert sauge »…";
+    ideaSay(n ? (look.note || "C'est fait !") + " Dites-moi ce qu'il faut retoucher." : look.note || "Je n'ai rien trouvé à changer. Dites-le-moi autrement ?", n ? "good" : "");
+  } catch (err) { ideaSay(IDEA_WORDS[err.message] || IDEA_WORDS[err instanceof TypeError ? "net" : "ai"], "bad"); }
+  idea.busy = false; ideaEl("go").disabled = false;
+}
+ideaEl("pick").onclick = () => ideaEl("file").click();
+ideaEl("shoot").onclick = () => ideaEl("cam").click();
+ideaEl("file").onchange = ideaEl("cam").onchange = ideaFile;
+ideaEl("drop").onclick = () => { ideaPhoto(null); ideaSay(""); };
+ideaEl("go").onclick = ideaGo;
+ideaEl("undo").onclick = () => {
+  if (!idea.before) return;
+  const back = JSON.parse(idea.before);
+  cfg = me.character = back.character; me.decor = back.decor; pal = back.pal; rooms = Decor.rooms(me.decor);
+  idea.before = null; ideaEl("undo").hidden = true;
+  changed(); ideaSay("Revenu à la version d'avant.");
+};
 
 build(); refresh(); requestAnimationFrame(draw);
 </script>
