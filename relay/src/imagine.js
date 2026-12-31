@@ -4,7 +4,8 @@ const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const SPECIES = ["cat", "dog", "rabbit", "mouse", "bird", "iguana", "spider"];
 const MARKS = ["", "bolt", "star", "moon", "heart", "diamond", "paw"], COATS = ["", "tabby", "tortie", "spots", "mask", "bicolor", "patch"];
 const ACCS = ["", "bow", "flower", "crown", "beanie", "glasses", "collar", "scarf"];
-const CAT_COLORS = ["fur", "eye", "accent", "horn", "markColor", "belly", "coatColor", "coatColor2", "accColor", "accColor2"], FIG_COLORS = ["hair", "skin", "eye", "top", "legs", "shoes"];
+const CAT_COLORS = ["fur", "eye", "accent", "horn", "markColor", "belly", "coatColor", "coatColor2", "accColor", "accColor2"], FIG_COLORS = ["hair", "skin", "eye", "top", "legs", "shoes", "motifColor", "hatColor", "hatColor2"];
+const STYLES = ["none", "long", "bob", "short", "curly", "bun", "pigtails"], OUTFITS = ["tee", "sweater", "dress", "shorts"], MOTIFS = ["", "heart", "star", "stripes"], HATS = ["", "beanie", "cap", "crown", "bow", "flower"];
 const ROOMS = [
   ["living room", ["walls", "accent wall", "sofa", "floor", "rug"]],
   ["kitchen", ["walls", "coloured wall", "dresser", "floor"]],
@@ -30,7 +31,7 @@ Fields, all optional. Include only what should change.
 - "acc": something worn, one of "", "bow", "flower", "crown", "beanie", "glasses", "collar", "scarf". "accColor" is its colour and "accColor2" the colour of its detail. Use it when the photo shows one or the user asks, or when it suits a character the user describes, such as a crown for a king.
 - "wings", "horns": true or false. They are fantasy features: false for a real animal unless the user asks. "horn" is their colour.
 - "mark": a mark on the forehead, one of "", "bolt", "star", "moon", "heart", "diamond", "paw". "markColor" is its colour.
-- "people": up to two objects { "who": 0 for the adult or 1 for the child, "name", "hair", "skin", "eye", "top", "legs", "shoes" as #rrggbb, "glasses" true or false }.
+- "people": up to two objects { "who": 0 for the adult or 1 for the child, "name", "hair", "skin", "eye", "top", "legs", "shoes" as #rrggbb, "glasses" true or false, "style", "beard", "cheeks", "outfit", "motif", "motifColor", "hat", "hatColor", "hatColor2" }. "style" is the haircut, one of "none" for a bald head, "long", "bob", "short", "curly", "bun", "pigtails". "beard" and "cheeks" (rosy cheeks) are true or false. "outfit" is one of "tee" (bare arms and trousers), "sweater" (long sleeves and trousers), "dress", "shorts"; "top" colours the tee, sweater or dress and "legs" the trousers, tights or shorts. "motif" on the top is one of "", "heart", "star", "stripes", in "motifColor". "hat" is one of "", "beanie", "cap", "crown", "bow", "flower", in "hatColor" with "hatColor2" for its detail. Set these from what the photo shows or what the user describes, for example a man with short hair and a beard, or a grandmother with a grey bun and glasses.
 - "rooms": a list of { "room": number, "part": number, "color": "#rrggbb" }. Rooms and their parts:
 ${ROOMS.map(([name, parts], n) => `  ${n} ${name}: ${parts.map((p, i) => `${i} ${p}`).join(", ")}`).join("\n")}
 - "places": up to two objects { "room": number from 0 to 6, "scene": a scene }. Use it when the user wants a new environment or a different place, such as a forest, a mountain, a beach, a workshop, a castle hall, or wants a place to look like a photo. A scene replaces the whole place. Room 3 must stay outside.
@@ -68,7 +69,7 @@ function clean(out) {
   const figs = [{}, {}];
   for (const p of Array.isArray(out.people) ? out.people.slice(0, 2) : []) {
     if (!p || (p.who !== 0 && p.who !== 1)) continue;
-    figs[p.who] = prune({ name: short(p.name, 12), glasses: flag(p.glasses), ...Object.fromEntries(FIG_COLORS.map(k => [k, color(p[k])])) });
+    figs[p.who] = prune({ name: short(p.name, 12), glasses: flag(p.glasses), beard: flag(p.beard), cheeks: flag(p.cheeks), style: pick(p.style, STYLES), outfit: pick(p.outfit, OUTFITS), motif: pick(p.motif, MOTIFS), hat: pick(p.hat, HATS), ...Object.fromEntries(FIG_COLORS.map(k => [k, color(p[k])])) });
   }
   const rooms = [];
   for (const r of Array.isArray(out.rooms) ? out.rooms.slice(0, 30) : []) {

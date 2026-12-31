@@ -7,13 +7,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import make_pet as m
 import family as fa
+import people
 
 OUT = Path(__file__).parent / "editor"
 key = lambda k: (1, 10 + 9 * k, 254)
 CAT = {n: key(i) for i, n in enumerate(("FUR", "FUR_HI", "RIM", "BELLY", "WING", "WING_DK", "HORN", "HORN_DK",
                                         "EYE", "WHISK", "MOUTH", "GREY"))}
 MARK = key(13)
-FIG = {n: (254, 10 + 9 * i, 1) for i, n in enumerate(("hair", "hair_hi", "SKIN", "SHADE", "top", "legs", "cuff", "shoes", "eye"))}
+FIG = people.ROLES
 MARKS = {
     "bolt": [(24, 13), (23, 14), (23, 15), (24, 15), (24, 16), (23, 17)],
     "star": [(24, 13), (24, 14), (22, 15), (23, 15), (24, 15), (25, 15), (26, 15), (24, 16), (24, 17)],
@@ -58,7 +59,9 @@ def coats():
 
 def roles():
     (OUT / "roles.js").write_text("const ROLES = " + json.dumps({"cat": dict(CAT, MARK=MARK, COAT=m.COAT_A, COAT2=m.COAT_B, ACC=ACC_A, ACC2=ACC_B), "fig": FIG,
-                                                                "marks": list(MARKS), "coats": list(COATS), "accs": list(ACCS)}) + ";\n")
+                                                                "marks": list(MARKS), "coats": list(COATS), "accs": list(ACCS),
+                                                                "hairs": list(people.HAIRS), "outfits": list(people.OUTFITS), "motifs": list(people.MOTIFS),
+                                                                "hats": list(people.HATS)}) + ";\n")
 
 def extra(job):
     kind, name, stage = job
@@ -142,12 +145,7 @@ def main():
         print("ok", stage)
     m.MARK = None
     m.Frame.part.__defaults__ = ink
-    fa.SKIN, fa.SHADE = FIG["SKIN"], FIG["SHADE"]
-    for name, base, poses in (("tall", fa.MARINE, fa.marine_poses), ("small", fa.ONDINE, fa.ondine_poses)):
-        for g in (0, 1):
-            base.update({k: FIG[k] for k in ("hair", "hair_hi", "top", "legs", "cuff", "shoes", "eye")}, glasses=bool(g))
-            fa.cells_png(OUT / f"fig_{name}_{g}.png", [[f for _, f in poses()]], fa.FINE_W, fa.FINE_H, 0, fa.FINE_OY)
-        print("ok", name)
+    people.sheets()
     if "fig" not in sys.argv:
         animals()
     coats()

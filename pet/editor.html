@@ -109,8 +109,15 @@ const CAT_FIELDS = [["fur", "Pelage", "color", FUR], ["eye", "Yeux", "color", BR
                     ["horns", "Cornes", "bool"], ["horn", "Couleur cornes", "color", BRIGHT], ["belly", "Ventre", "tone", FUR], ["coat", "Robe", "pick", COATS], ["coatColor", "Couleur robe", "tone", FUR], ["coatColor2", "Deuxième couleur robe", "tone", FUR],
                     ["mark", "Marque", "pick", MARKS], ["markColor", "Couleur marque", "color", BRIGHT],
                     ["acc", "Accessoire", "pick", ACCS], ["accColor", "Couleur accessoire", "tone", BRIGHT], ["accColor2", "Détail accessoire", "tone", BRIGHT]];
-const FIG_FIELDS = [["name", "Prénom", "text"], ["hair", "Cheveux", "color", HAIR], ["skin", "Peau", "color", SKIN], ["eye", "Yeux", "color", EYES], ["glasses", "Lunettes", "bool"],
-                    ["top", "Haut", "color", CLOTH], ["legs", "Bas", "color", CLOTH], ["shoes", "Chaussures", "color", CLOTH]];
+const STYLES = [["", "Sans"], ["long", "Longs"], ["bob", "Carré"], ["short", "Courts"], ["curly", "Bouclés"], ["bun", "Chignon"], ["pigtails", "Couettes"]];
+const OUTFITS = [["tee", "T-shirt"], ["sweater", "Pull"], ["dress", "Robe"], ["shorts", "Short"]];
+const MOTIFS = [["", "Aucun"], ["heart", "Cœur"], ["star", "Étoile"], ["stripes", "Rayures"]];
+const HATS = [["", "Rien"], ["beanie", "Bonnet"], ["cap", "Casquette"], ["crown", "Couronne"], ["bow", "Nœud"], ["flower", "Fleur"]];
+const FIG_FIELDS = [["name", "Prénom", "text"], ["style", "Coiffure", "pick", STYLES], ["hair", "Cheveux", "color", HAIR], ["beard", "Barbe", "bool"], ["skin", "Peau", "color", SKIN],
+                    ["cheeks", "Joues roses", "bool"], ["eye", "Yeux", "color", EYES], ["glasses", "Lunettes", "bool"],
+                    ["outfit", "Tenue", "pick", OUTFITS], ["top", "Haut", "color", CLOTH], ["motif", "Motif", "pick", MOTIFS], ["motifColor", "Couleur motif", "tone", CLOTH],
+                    ["legs", "Bas", "color", CLOTH], ["shoes", "Chaussures", "color", CLOTH],
+                    ["hat", "Sur la tête", "pick", HATS], ["hatColor", "Couleur coiffe", "tone", BRIGHT], ["hatColor2", "Détail coiffe", "tone", BRIGHT]];
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 function field(obj, [key, label, type, choices]) {
@@ -181,7 +188,7 @@ function build() {
       el("p", { className: "hint", textContent: `Changer d'animal lui donne ses couleurs naturelles, sans ailes ni cornes ; tout se retouche ensuite. L'accent colore : ${info[2]}${info[2] === "ailes" ? "" : ", et les ailes"}.` }));
   }
   if (tab === "Figurants") {
-    cfg.figs.forEach((f, n) => form.append(el("h2", { textContent: n ? "Le petit" : "Le grand" }), ...FIG_FIELDS.map(x => field(f, x))));
+    cfg.figs.forEach((f, n) => { Object.assign(f, Character.look(f, n), { beard: !!f.beard, glasses: !!f.glasses }); form.append(el("h2", { textContent: n ? "Le petit" : "Le grand" }), ...FIG_FIELDS.map(x => field(f, x))); });
     const kind = pal.cat.species || "cat", take = e => { pal.cat.species = e[0]; Object.assign(pal.cat, e[3], e[0] === "cat" ? {} : { wings: false, horns: false }); changed(); };
     form.append(el("h2", { textContent: "L'autre compagnon" }), field(pal, ["name", "Nom", "text"]),
       el("label", { className: "f" }, el("span", { textContent: "Animal" }), ...Character.SPECIES.map(e => el("button", { textContent: e[1], className: kind === e[0] ? "on" : "", onclick: () => take(e) }))),
@@ -278,7 +285,10 @@ document.getElementById("rand").onclick = () => {
   Object.assign(cfg.cat, { species: pick(Character.SPECIES)[0], fur: pick(FUR), eye: pick(BRIGHT), wings: Math.random() < 0.7, wing: pick(BRIGHT), horns: Math.random() < 0.7, horn: pick(BRIGHT),
                             mark: pick(MARKS)[0], markColor: pick(BRIGHT), coat: Math.random() < 0.5 ? "" : pick(COATS)[0], acc: Math.random() < 0.5 ? "" : pick(ACCS)[0], accColor: pick(BRIGHT) });
   for (const k of ["belly", "coatColor", "coatColor2", "accColor2"]) delete cfg.cat[k];
-  for (const f of cfg.figs) Object.assign(f, { hair: pick(HAIR), skin: pick(SKIN), eye: pick(EYES), glasses: Math.random() < 0.4, top: pick(CLOTH), legs: pick(CLOTH), shoes: pick(CLOTH) });
+  for (const f of cfg.figs) Object.assign(f, { hair: pick(HAIR), skin: pick(SKIN), eye: pick(EYES), glasses: Math.random() < 0.4, top: pick(CLOTH), legs: pick(CLOTH), shoes: pick(CLOTH),
+                                             style: pick(STYLES)[0], outfit: pick(OUTFITS)[0], motif: Math.random() < 0.5 ? "" : pick(MOTIFS)[0], motifColor: pick(CLOTH),
+                                             hat: Math.random() < 0.6 ? "" : pick(HATS)[0], hatColor: pick(BRIGHT), beard: f === cfg.figs[0] && Math.random() < 0.2, cheeks: Math.random() < 0.5 });
+  for (const f of cfg.figs) delete f.hatColor2;
   changed();
 };
 const preset = extra => { pal = JSON.parse(PAL_JSON); cfg = me.character = JSON.parse(JSON.stringify(Character.DEFAULT)); Object.assign(cfg, extra.name ? { name: extra.name } : {}); Object.assign(cfg.cat, extra.cat || {}); changed(); };
@@ -318,7 +328,7 @@ async function ideaFile(e) {
 function ideaNow() {
   const c = cfg.cat;
   return { name: cfg.name, species: c.species || "cat", fur: c.fur, eye: c.eye, accent: c.wing, coat: c.coat || "", coatColor: c.coatColor, coatColor2: c.coatColor2, belly: c.belly, acc: c.acc || "", accColor: c.accColor, accColor2: c.accColor2, wings: !!c.wings, horns: !!c.horns, horn: c.horn, mark: c.mark || "", markColor: c.markColor,
-           people: cfg.figs.map((f, who) => ({ who, name: f.name, hair: f.hair, skin: f.skin, eye: f.eye, top: f.top, legs: f.legs, shoes: f.shoes, glasses: !!f.glasses })),
+           people: cfg.figs.map((f, who) => ({ who, name: f.name, hair: f.hair, skin: f.skin, eye: f.eye, top: f.top, legs: f.legs, shoes: f.shoes, glasses: !!f.glasses, beard: !!f.beard, ...Character.look(f, who), motifColor: f.motifColor, hatColor: f.hatColor })),
            rooms: Object.entries(me.decor || {}).filter(([, parts]) => !parts.scene).flatMap(([room, parts]) => Object.entries(parts).filter(([k]) => k !== "removed").map(([part, color]) => ({ room: +room, part: +part, color }))),
            placeNames: Decor.NAMES.map((_, n) => roomName(n)), lookingAt: tab === "Décors" ? room : undefined, sceneLookedAt: tab === "Décors" && sceneOf(room) ? sceneOf(room) : undefined };
 }
@@ -332,7 +342,7 @@ function ideaApply(look) {
   Object.assign(cfg.cat, cat);
   for (const k of ["belly", "coatColor", "coatColor2", "accColor", "accColor2", "coat", "acc"]) if (cfg.cat[k] === "") delete cfg.cat[k];
   if (look.name) cfg.name = look.name;
-  (look.figs || []).forEach((f, n) => { if (cfg.figs[n]) Object.assign(cfg.figs[n], f); });
+  (look.figs || []).forEach((f, n) => { if (cfg.figs[n]) Object.assign(cfg.figs[n], f, f.style === "none" ? { style: "" } : {}); });
   for (const r of look.rooms || []) { if (Decor.KEYS[r.room] && Decor.KEYS[r.room][r.part] && !sceneOf(r.room)) (me.decor[r.room] || (me.decor[r.room] = {}))[r.part] = r.color; }
   for (const p of look.places || []) { const sc = Decor.DATA[p.room] && Places.tidy(p.scene); if (sc) me.decor[p.room] = { scene: sc }; }
   rooms = Decor.rooms(me.decor);

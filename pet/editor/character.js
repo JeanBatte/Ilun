@@ -3,8 +3,8 @@ const Character = (() => {
   const DEFAULT = {
     name: "Ilun",
     cat: { fur: "#1c1a26", eye: "#ffc928", wings: true, wing: "#8048e0", horns: true, horn: "#f0e2c4", mark: "", markColor: "#ffe066" },
-    figs: [{ name: "Marine", glasses: false, hair: "#462c26", skin: "#f6d0b2", top: "#beb0ea", legs: "#3e5496", shoes: "#faf6ec", eye: "#34283a" },
-           { name: "Ondine", glasses: false, hair: "#f8de8c", skin: "#f6d0b2", top: "#26aab8", legs: "#c67048", shoes: "#ff8fb1", eye: "#3468a8" }],
+    figs: [{ name: "Marine", style: "long", outfit: "tee", motif: "", hat: "", beard: false, cheeks: false, glasses: false, hair: "#462c26", skin: "#f6d0b2", top: "#beb0ea", legs: "#3e5496", shoes: "#faf6ec", eye: "#34283a" },
+           { name: "Ondine", style: "pigtails", outfit: "sweater", motif: "heart", hat: "", beard: false, cheeks: true, glasses: false, hair: "#f8de8c", skin: "#f6d0b2", top: "#26aab8", legs: "#c67048", shoes: "#ff8fb1", eye: "#3468a8" }],
   };
   const PAL = { name: "Iansã", cat: { species: "cat", fur: "#7c8294", eye: "#60e8d0", wings: true, wing: "#4896ec", horns: true, horn: "#e8eef8", mark: "bolt", markColor: "#ffe066" } };
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -26,7 +26,8 @@ const Character = (() => {
   function figColors(f) {
     const hair = hex(f.hair), skin = hex(f.skin), legs = hex(f.legs);
     return { hair, hair_hi: mix(hair, W, 0.28), SKIN: skin, SHADE: mix(skin, [176, 96, 80], 0.3), top: hex(f.top), legs, cuff: mix(legs, W, 0.3),
-             shoes: hex(f.shoes), eye: hex(f.eye) };
+             shoes: hex(f.shoes), eye: hex(f.eye), top2: hex(f.motifColor || "#faf6ec"),
+             hat: hex(f.hatColor || (f.hat === "crown" ? "#ffd84a" : "#e0483c")), hat2: hex(f.hatColor2 || (f.hat === "crown" ? "#e0483c" : "#faf6ec")) };
   }
 
   const cache = {};
@@ -64,9 +65,17 @@ const Character = (() => {
     if (c.acc && ROLES.accs.includes(c.acc)) g.drawImage(recolor(await image(`${dir}acc_${c.acc}_${stage}.png`), ROLES.cat, colors), 0, 0);
     return cv;
   }
+  const known = (value, list, fallback) => list.includes(value) ? value : value === "" || value === "none" ? "" : fallback;
+  const look = (f, n) => ({ style: known(f.style, ROLES.hairs, n ? "pigtails" : "long"), outfit: known(f.outfit, ROLES.outfits, "") || (n ? "sweater" : "tee"),
+                            motif: known(f.motif, ROLES.motifs, n ? "heart" : ""), hat: known(f.hat, ROLES.hats, ""), cheeks: f.cheeks === undefined ? !!n : !!f.cheeks });
   async function fig(cfg, n, dir = "editor/") {
-    const f = cfg.figs[n];
-    return recolor(await image(`${dir}fig_${n ? "small" : "tall"}_${+f.glasses}.png`), ROLES.fig, figColors(f));
+    const f = cfg.figs[n], l = look(f, n), path = `${dir}fig_${n ? "small" : "tall"}_`;
+    const layers = [l.style && `hairb_${l.style}`, `base_${l.outfit}`, l.motif && `motif_${l.motif}`, l.cheeks && "cheeks", f.beard && "beard",
+                    l.style && `hairf_${l.style}`, f.glasses && "glasses", l.hat && `hat_${l.hat}`].filter(Boolean);
+    const all = await Promise.all(layers.map(name => image(`${path}${name}.png`)));
+    const cv = document.createElement("canvas"); cv.width = all[0].width; cv.height = all[0].height;
+    const g = cv.getContext("2d"); for (const i of all) g.drawImage(i, 0, 0);
+    return recolor(cv, ROLES.fig, figColors(f));
   }
 
   function apply(img, fam, cfg, stages = STAGES) {
@@ -91,5 +100,5 @@ const Character = (() => {
     ["iguana", "Iguane", "crête", { fur: "#60aa5a", eye: "#ffc928", wing: "#f0963c" }],
     ["spider", "Araignée", "ailes", { fur: "#3c3246", eye: "#78dcc8", wing: "#e2505a" }],
   ];
-  return { DEFAULT, PAL, STAGES, SPECIES, cat, fig, apply };
+  return { DEFAULT, PAL, STAGES, SPECIES, cat, fig, look, apply };
 })();
