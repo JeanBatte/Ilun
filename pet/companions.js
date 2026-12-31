@@ -44,7 +44,7 @@ const Companions = (() => {
     all: () => read().companions,
     find: id => read().companions.find(c => c.id === id) || null,
     create(character) {
-      const d = read(), c = { id: Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), character: copy(character || Character.DEFAULT), decor: {}, place: "app" };
+      const d = read(), c = { id: Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), character: copy(character || Character.DEFAULT), decor: typeof Places !== "undefined" ? Places.starter() : {}, place: "app" };
       d.companions.push(c); write(d);
       return c;
     },

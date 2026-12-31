@@ -69,7 +69,7 @@
       <img id="idea-thumb" alt="" hidden><button id="idea-drop" hidden>Retirer la photo</button>
       <input type="file" id="idea-file" accept="image/*"><input type="file" id="idea-cam" accept="image/*" capture="environment">
     </div>
-    <textarea id="idea-text" maxlength="600" placeholder="Un chat roux tigré aux yeux verts, une cuisine bleu canard…"></textarea>
+    <textarea id="idea-text" maxlength="600" placeholder="Un chat roux tigré aux yeux verts, une forêt avec une cabane, un salon comme sur ma photo…"></textarea>
     <div class="row"><button class="go" id="idea-go">Proposer</button><button id="idea-undo" hidden>Revenir en arrière</button></div>
     <p class="hint" id="idea-say"></p>
     <p class="hint">La photo est réduite sur votre appareil, lue une fois, puis oubliée : elle n'est pas conservée. <a href="privacy.html">En savoir plus</a></p>
@@ -80,6 +80,7 @@
 <script src="editor/roles.js"></script>
 <script src="editor/character.js"></script>
 <script src="decor.js"></script>
+<script src="places.js"></script>
 <script src="companions.js"></script>
 <script src="friends.js"></script>
 <script>
@@ -87,7 +88,7 @@ const cv = document.getElementById("lcd"), g = cv.getContext("2d");
 g.imageSmoothingEnabled = false;
 let me = Companions.find(new URLSearchParams(location.search).get("c"));
 if (me && me.place === "away") location.replace("index.html");
-if (!me) { me = Companions.create(); me.character.name = "Nouveau"; Companions.save(me); history.replaceState(null, "", "?c=" + me.id); }
+if (!me) { me = Companions.create(); me.character.name = "Nouveau"; me.decor = Places.starter(); Companions.save(me); history.replaceState(null, "", "?c=" + me.id); }
 const PAL_JSON = JSON.stringify(Character.PAL);
 let pal = me.character.pal || JSON.parse(PAL_JSON), noteT = 0;
 const note = (t, strong) => { const n = document.getElementById("saved"); n.textContent = t; n.className = "hint saved" + (strong ? " strong" : ""); clearTimeout(noteT); noteT = setTimeout(() => { n.textContent = "Tout est enregistré."; n.className = "hint"; }, strong ? 5000 : 1800); };
@@ -131,7 +132,35 @@ function tintRow(n, i, k) {
   return row;
 }
 const of = n => (/^[aeiouyhéèAEIOUYHÉÈ]/.test(n) ? "d'" : "de ") + n;
-const roomName = n => n === 2 ? "Chambre " + of(cfg.figs[1].name || "petit") : n === 4 ? "Chambre " + of(cfg.figs[0].name || "grand") : Decor.NAMES[n];
+const houseName = n => n === 2 ? "Chambre " + of(cfg.figs[1].name || "petit") : n === 4 ? "Chambre " + of(cfg.figs[0].name || "grand") : Decor.NAMES[n];
+const roomName = n => Decor.name(me.decor, n, houseName(n));
+const sceneOf = n => me.decor[n] && me.decor[n].scene;
+const redecorate = () => { persist(); rooms = Decor.rooms(me.decor); build(); };
+function sceneForm(n) {
+  const sc = sceneOf(n), out = sc.kind === "out", bed = Places.BEDS[sc.bed] || Places.BEDS.sofa;
+  const tone = (label, key, fallback) => el("label", { className: "f" }, el("span", { textContent: label }), el("input", { type: "color", value: sc[key] || fallback, oninput: e => { sc[key] = e.target.value; persist(); rooms = Decor.rooms(me.decor); } }));
+  const kinds = el("label", { className: "f" }, el("span", { textContent: "Ambiance" }), ...[["in", "Intérieur"], ["out", "Extérieur"]].map(([k, t]) =>
+    el("button", { textContent: t, className: sc.kind === k ? "on" : "", disabled: n === 3 && k === "in", onclick: () => { Object.assign(sc, { kind: k, back: k === "out" ? "#bedeec" : "#f0e6d4", ground: k === "out" ? "#60aa48" : "#c69462" }); redecorate(); } })));
+  const things = sc.things.map((t, i) => el("label", { className: "f" }, el("span", { textContent: Places.SHAPES[t.t].name }),
+    el("input", { type: "color", value: t.c, oninput: e => { t.c = e.target.value; persist(); rooms = Decor.rooms(me.decor); } }),
+    el("button", { textContent: "Plus grand", onclick: () => { t.w = Math.min(320, Math.round(t.w * 1.15)); t.h = Math.min(190, Math.round(t.h * 1.15)); redecorate(); } }),
+    el("button", { textContent: "Plus petit", onclick: () => { t.w = Math.max(6, Math.round(t.w / 1.15)); t.h = Math.max(4, Math.round(t.h / 1.15)); redecorate(); } }),
+    el("button", { textContent: "Retirer", onclick: () => { sc.things.splice(i, 1); redecorate(); } })));
+  const add = Object.entries(Places.SHAPES).filter(([, s]) => s.free || (out ? s.out : !s.out)).map(([k, s]) =>
+    el("button", { textContent: s.name, disabled: sc.things.length >= Places.MAX_THINGS, onclick: () => { sc.things.push({ t: k, x: 130, y: s.air ? 30 : 60, w: s.w, h: s.h, c: s.c }); me.decor[n].scene = Places.tidy(sc); redecorate(); } }));
+  return [el("h2", { textContent: roomName(n) }),
+    el("label", { className: "f" }, el("span", { textContent: "Nom du lieu" }), el("input", { type: "text", value: sc.name, maxLength: 18, oninput: e => { sc.name = e.target.value; persist(); } })),
+    kinds, tone(out ? "Ciel" : "Murs", "back", "#f0e6d4"), tone("Sol", "ground", "#c69462"),
+    el("label", { className: "f" }, el("span", { textContent: "Coin dodo" }), ...Object.entries(Places.BEDS).map(([k, b]) => el("button", { textContent: b.name, className: sc.bed === k ? "on" : "", onclick: () => { sc.bed = k; delete sc.bedColor; redecorate(); } })),
+      el("input", { type: "color", value: sc.bedColor || bed.c, oninput: e => { sc.bedColor = e.target.value; persist(); rooms = Decor.rooms(me.decor); } })),
+    el("p", { className: "hint", textContent: n === 3 ? "Ce lieu reste dehors : c'est là que vivent les petites bêtes." : "Le coin dodo garde sa place : c'est là que votre compagnon monte dormir." }),
+    el("h2", { textContent: "Ce qu'il y a ici" }), ...things,
+    el("p", { className: "hint", textContent: sc.things.length ? "Faites glisser un objet sur l'écran pour le déplacer." : "Ce lieu est vide. Ajoutez ce que vous voulez, ou décrivez-le plus haut." }),
+    el("h2", { textContent: "Ajouter" }), el("div", { className: "row" }, ...add),
+    el("p", { className: "hint", textContent: `${rooms[n].length} formes sur ${Places.BUDGET} : c'est ce qui tient sur l'appareil.` }),
+    el("div", { className: "row" }, el("button", { textContent: "Tout vider", onclick: () => { sc.things = []; redecorate(); } }),
+      el("button", { textContent: "Reprendre la pièce de la maison d'Ilun", onclick: () => { delete me.decor[n]; redecorate(); } }))];
+}
 function build() {
   const form = document.getElementById("form"); form.replaceChildren();
   document.getElementById("tabs").replaceChildren(...["Personnage", "Figurants", "Décors"].map(t => el("button", { textContent: t, className: tab === t ? "on" : "", onclick: () => { tab = t; build(); } })));
@@ -154,6 +183,7 @@ function build() {
   if (tab === "Décors") {
     form.append(el("h2", { textContent: "La maison" }),
       el("div", { className: "row" }, ...Decor.NAMES.map((_, n) => el("button", { textContent: roomName(n), className: room === n ? "on" : "", onclick: () => { room = n; build(); } }))),
+      ...(sceneOf(room) ? sceneForm(room) : [
       el("h2", { textContent: roomName(room) }), ...Decor.KEYS[room].map((k, i) => tintRow(room, i, k)),
       el("p", { className: "hint", textContent: "La première pastille rend la couleur d'origine." }),
       el("h2", { textContent: "Meubles et objets" }),
@@ -167,7 +197,8 @@ function build() {
         } });
       })),
       el("p", { className: "hint", textContent: "Touchez un objet pour le retirer ou le remettre. Ajouter de nouveaux meubles viendra ensuite." }),
-      el("div", { className: "row" }, el("button", { textContent: "Tout remettre d'origine dans cette pièce", onclick: () => { delete me.decor[room]; persist(); rooms = Decor.rooms(me.decor); build(); } })));
+      el("div", { className: "row" }, el("button", { textContent: "Tout remettre d'origine dans cette pièce", onclick: () => { delete me.decor[room]; persist(); rooms = Decor.rooms(me.decor); build(); } }),
+        el("button", { className: "go", textContent: "Refaire ce lieu librement", onclick: () => { me.decor[room] = { scene: JSON.parse(JSON.stringify(Places.STARTER[room])) }; redecorate(); } }))]));
   }
 }
 async function refresh() {
@@ -209,6 +240,30 @@ function bar(id, names, get, set, labels = {}) {
 paintAges = bar("ages", Character.STAGES, () => stage, v => { stage = v; refresh(); }, { get baby() { return (cfg.cat.species || "cat") === "cat" ? "chaton" : "bébé"; }, young: "jeune", adult: "adulte", elder: "vieux" });
 bar("anims", Object.keys(ANIMS), () => anim, v => { anim = v; });
 bar("moments", ["Jour", "Soir", "Dodo"], () => moment, v => { moment = v; });
+
+let grab = null;
+const spot = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * 320 / r.width, y: (e.clientY - r.top) * 240 / r.height }; };
+cv.style.touchAction = "none";
+cv.onpointerdown = e => {
+  const sc = tab === "Décors" && sceneOf(room);
+  if (!sc) return;
+  const p = spot(e), boxes = Places.bounds(sc);
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i];
+    if (p.x < b[0] - 4 || p.x > b[2] + 4 || p.y < b[1] - 4 || p.y > b[3] + 4) continue;
+    grab = { t: sc.things[i], dx: p.x - sc.things[i].x, dy: p.y - (sc.things[i].y || 0) };
+    cv.setPointerCapture(e.pointerId);
+    return;
+  }
+};
+cv.onpointermove = e => {
+  if (!grab) return;
+  const p = spot(e);
+  grab.t.x = Math.max(-60, Math.min(330, Math.round(p.x - grab.dx)));
+  if ("y" in grab.t) grab.t.y = Math.max(19, Math.min(200, Math.round(p.y - grab.dy)));
+  rooms = Decor.rooms(me.decor);
+};
+cv.onpointerup = cv.onpointercancel = () => { if (grab) { grab = null; persist(); build(); } };
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
 document.getElementById("rand").onclick = () => {
@@ -255,7 +310,8 @@ function ideaNow() {
   const c = cfg.cat;
   return { name: cfg.name, species: c.species || "cat", fur: c.fur, eye: c.eye, accent: c.wing, coat: c.coat || "", wings: !!c.wings, horns: !!c.horns, horn: c.horn, mark: c.mark || "", markColor: c.markColor,
            people: cfg.figs.map((f, who) => ({ who, name: f.name, hair: f.hair, skin: f.skin, eye: f.eye, top: f.top, legs: f.legs, shoes: f.shoes, glasses: !!f.glasses })),
-           rooms: Object.entries(me.decor || {}).flatMap(([room, parts]) => Object.entries(parts).filter(([k]) => k !== "removed").map(([part, color]) => ({ room: +room, part: +part, color }))) };
+           rooms: Object.entries(me.decor || {}).filter(([, parts]) => !parts.scene).flatMap(([room, parts]) => Object.entries(parts).filter(([k]) => k !== "removed").map(([part, color]) => ({ room: +room, part: +part, color }))),
+           placeNames: Decor.NAMES.map((_, n) => roomName(n)), lookingAt: tab === "Décors" ? room : undefined, sceneLookedAt: tab === "Décors" && sceneOf(room) ? sceneOf(room) : undefined };
 }
 function ideaApply(look) {
   const cat = { ...(look.cat || {}) }, was = cfg.cat.species || "cat";
@@ -268,9 +324,10 @@ function ideaApply(look) {
   if ((cfg.cat.species || "cat") !== "cat") delete cfg.cat.coat;
   if (look.name) cfg.name = look.name;
   (look.figs || []).forEach((f, n) => { if (cfg.figs[n]) Object.assign(cfg.figs[n], f); });
-  for (const r of look.rooms || []) { if (Decor.KEYS[r.room] && Decor.KEYS[r.room][r.part]) (me.decor[r.room] || (me.decor[r.room] = {}))[r.part] = r.color; }
+  for (const r of look.rooms || []) { if (Decor.KEYS[r.room] && Decor.KEYS[r.room][r.part] && !sceneOf(r.room)) (me.decor[r.room] || (me.decor[r.room] = {}))[r.part] = r.color; }
+  for (const p of look.places || []) { const sc = Decor.DATA[p.room] && Places.tidy(p.scene); if (sc) me.decor[p.room] = { scene: sc }; }
   rooms = Decor.rooms(me.decor);
-  return Object.keys(cat).length + (look.name ? 1 : 0) + (look.figs || []).reduce((n, f) => n + Object.keys(f).length, 0) + (look.rooms || []).length;
+  return Object.keys(cat).length + (look.name ? 1 : 0) + (look.figs || []).reduce((n, f) => n + Object.keys(f).length, 0) + (look.rooms || []).length + (look.places || []).length;
 }
 async function ideaGo() {
   const prompt = ideaEl("text").value.trim();
@@ -284,7 +341,8 @@ async function ideaGo() {
     const before = JSON.stringify({ character: me.character, decor: me.decor, pal });
     const n = ideaApply(look);
     if (n) { idea.before = before; ideaEl("undo").hidden = false; }
-    if (look.rooms && look.rooms.length && !Object.keys(look.cat || {}).length) { tab = "Décors"; room = look.rooms[0].room; }
+    if (look.places && look.places.length) { tab = "Décors"; room = look.places[0].room; }
+    else if (look.rooms && look.rooms.length && !Object.keys(look.cat || {}).length) { tab = "Décors"; room = look.rooms[0].room; }
     changed();
     ideaPhoto(null); ideaEl("text").value = "";
     ideaEl("text").placeholder = "Une retouche ? « Plus clair », « des yeux bleus », « un salon vert sauge »…";

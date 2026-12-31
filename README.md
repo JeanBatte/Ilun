@@ -25,6 +25,7 @@ Working and tried, on the prototype or in the simulator:
 - the back LED glow, the BOOT button, Bluetooth provisioning and screen dimming in a dark room
 - the simulator and the creator, with seven species
 - in the creator, a photo of your animal or a few words fill the settings in, and more words retouch the result. A vision model hosted by Cloudflare reads them through the relay and answers with settings only, no image is generated. Tried on the site with written requests and with a photo taken from an Android phone
+- free places: each of the seven places can be rebuilt as anything, inside or outside, a forest, a mountain, a beach, a workshop. A place is a short list of shapes (trees, peaks, a tent, furniture, windows, plain blocks) with a sleeping corner that keeps its spot, and it stays under 200 rectangles, the size of the rooms the device already draws. You add, colour, resize and drag the shapes, or describe the place and the model composes it. A new companion starts with seven neutral places. Tried in the browser only, a device still shows its built-in rooms
 - a finer grooming animation, and family visits at least once every 30 to 60 minutes awake
 - shop objects: a travel crate, a litter box, a toy, a kibble robot and a cat flap
 - the garden notebook: small creatures pass through the garden, catch them with a tap
@@ -271,7 +272,8 @@ Then open `http://localhost:8765`.
 | `index.html` | Your companions, and Wi-Fi provisioning of a device over Web Bluetooth |
 | `simulator.html` | The device in the browser, with the same rules as the firmware |
 | `duo.html` | Two simulators side by side that talk to each other like two neighbouring devices, to try visits without hardware |
-| `editor.html` | The creator: a photo or a few words that fill the settings in, species, colours, tabby or tortoiseshell coat for cats, markings, the two human characters, the second companion, room colours and furniture. Changes save as you go and an Apply button confirms them |
+| `places.js` | The shapes of the free places and the builder that turns a place into the rectangles of a room |
+| `editor.html` | The creator: a photo or a few words that fill the settings in, species, colours, tabby or tortoiseshell coat for cats, markings, the two human characters, the second companion, room colours and furniture, free places. Changes save as you go and an Apply button confirms them |
 | `friends.html` | Friend cards, requests and the list of friends |
 | `travel.js` | Packs, encrypts and moves a companion from one screen to another |
 | `privacy.html` | What stays on your side and what goes online |

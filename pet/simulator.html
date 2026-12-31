@@ -52,6 +52,7 @@
 <script src="editor/roles.js"></script>
 <script src="editor/character.js"></script>
 <script src="decor.js"></script>
+<script src="places.js"></script>
 <script src="companions.js"></script>
 <script src="friends.js"></script>
 <script>
@@ -477,6 +478,7 @@ function skyAt(h, r, g, b) {
 
 const ROOM_NAMES = ["Salon", "Cuisine", "Chambre d'Ondine", "Jardin", "Chambre de maman", "Cave", "Toit"];
 if (ME && !Companions.intact(ME)) { const of = n => (/^[aeiouyhéèAEIOUYHÉÈ]/.test(n) ? "d'" : "de ") + n, f = ME.character.figs; ROOM_NAMES[2] = "Chambre " + of(f[1].name || "petit"); ROOM_NAMES[4] = "Chambre " + of(f[0].name || "grand"); }
+if (ME) ROOM_NAMES.forEach((name, n) => { ROOM_NAMES[n] = Decor.name(ME.decor, n, name); });
 const ROOM_PRICE = [0, 500, 1200, 2500, 4000, 7000, 12000];
 const ROOMS_READY = 7, I_CRATE = 0, I_LITTER = 1, I_TOY = 2, I_FEEDER = 3, I_FLAP = 4;
 const ITEMS = [["Boîte de transport", 800, "après 2 pièces", "Ma boîte ! En voyage !"], ["Litière", 3000, "", "Une litière toute propre !"], ["Jouet", 4500, "", "Un jouet ! On joue ?"], ["Robot à croquettes", 6000, "", "Des croquettes à volonté !"], ["Chatière", 20000, "toutes les pièces", "Ma chatière ! Je vais où je veux !"]];
