@@ -45,7 +45,7 @@ Written and installed on the prototype, but not yet seen working on real hardwar
 - the apps: the Android one installs, runs the creator and moved a companion to a device and back; the macOS one starts; the Windows one is untested
 - friends at a distance: tried between two simulators through the relay, not yet between two phones
 - travelling between screens: tried between two browser profiles on one computer, not yet between a phone and a computer
-- travelling to and from the device: tried once on a real device with an Android phone, there and back
+- travelling to and from the device: tried on a real device with an Android phone, from the app and from the site in Chrome, there and back, and once with the rescue button of the settings page
 - the gift and the two player game between two devices (needs a second board)
 
 ### To do
