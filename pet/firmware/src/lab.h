@@ -13,6 +13,7 @@ const Note S_PURR[] = {{170, 70}, {0, 50}, {170, 70}, {0, 50}, {190, 70}, {0, 50
 const Note S_HAPPY[] = {{880, 70}, {1175, 70}, {1568, 110}, {0, 0}};
 const Note S_DONE[] = {{784, 90}, {988, 90}, {1319, 160}, {0, 0}};
 const Note S_ASK[] = {{988, 90}, {0, 60}, {1319, 130}, {0, 0}};
+const Note S_BELL[] = {{1319, 160}, {0, 40}, {1047, 260}, {0, 0}};
 const Note S_FRIEND[] = {{1047, 80}, {1319, 80}, {1047, 80}, {1568, 140}, {0, 0}};
 const uint16_t DUTY[4] = {0, 10, 48, 300};
 const Note *tune = nullptr;
@@ -26,7 +27,7 @@ void play(const Note *t) {
   if (!setVol || pet.s.lightsOff || screenOff || tune) return;
   tune = t; note();
 }
-void updateSound(uint32_t now) { if (tune && (int32_t)(now - tuneT) >= 0) { tune++; note(); } }
+void updateSound(uint32_t now) { if (doorbell) { doorbell = false; play(S_BELL); } if (tune && (int32_t)(now - tuneT) >= 0) { tune++; note(); } }
 
 void glow(int r, int g, int b) {
   static int was[3] = {-1, -1, -1};

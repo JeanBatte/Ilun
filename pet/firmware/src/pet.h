@@ -57,7 +57,7 @@ class Pet {
  public:
   Saved s;
   Act act = A_IDLE;
-  float actT = 2, x = 0, deedT = 999, pets = 0, bubbleT = 0, desk = 0, surT = 400, visT = 300;
+  float actT = 2, x = 0, deedT = 999, pets = 0, bubbleT = 0, desk = 0, surT = 400, visT = 300, sinceVis = 999;
   Deed lastDeed = D_NONE;
   bool absent = false, company = false;
   Stage seen = S_BABY;
@@ -138,7 +138,7 @@ class Pet {
     }
     s.iAge += dt * speed;
     if (s.iAge / 3600 >= REBIRTH_H) { s.iAge = 0; iNew = true; }
-    s.age += dt * speed; s.total += dt * speed; s.lastTouch += dt * speed; prevTouch = s.lastTouch; deedT += dt; desk += dt * speed; surT -= dt; if (act != A_SLEEP) visT -= dt;
+    s.age += dt * speed; s.total += dt * speed; s.lastTouch += dt * speed; prevTouch = s.lastTouch; deedT += dt; desk += dt * speed; surT -= dt; sinceVis += dt; if (act != A_SLEEP) visT -= dt;
     pets = max(0.0f, pets - dt / 6);
     s.sat = clampf(s.sat - h * 9 * m.hun * (1 + 0.6f * s.tr[GREEDY]) * (asleep ? 0.5f : 1), has(I_FEEDER) ? 40 : 8);
     s.ene = clampf(s.ene + h * (asleep ? 80 : -6 * m.tire * (1 + 0.4f * s.tr[PLAYFUL]) * (s.sick ? 1.5f : 1)));
@@ -264,7 +264,7 @@ class Pet {
     int u = U_WORD;
     for (int k = 0; k < U_COUNT; k++) if ((r -= w[k]) <= 0) { u = k; break; }
     if (family) u = random(5) < 3 ? U_IANSA : U_VISIT;
-    if (u == U_IANSA || u == U_VISIT) visT = rnd(600, 1200);
+    if (u == U_IANSA || u == U_VISIT) { visT = rnd(600, 1200); sinceVis = 0; }
     qn = 0;
     switch (u) {
       case U_GIFT:

@@ -55,7 +55,8 @@ SPIClass touchSpi(VSPI);
 XPT2046_Touchscreen touch(T_CS, T_IRQ);
 Preferences prefs;
 bool gone = false;
-#define FW_VERSION "0.4.3"
+#define FW_VERSION "0.4.4"
+bool doorbell = false;
 char goneId[36] = "";
 Pet pet;
 
@@ -296,6 +297,7 @@ void updateVisit(float dt) {
     if (!pet.wantVisit) return;
     if (pet.act == A_SLEEP || pet.busy() || couch > 0 || wake) { if (pet.wantVisit != V_CLEAN) pet.visT = min(pet.visT, 90.0f); pet.wantVisit = V_NONE; return; }
     visit.kind = pet.wantVisit; visit.t = visit.prev = 0; pet.wantVisit = V_NONE; menu = M_NONE;
+    doorbell = visit.kind < V_CLEAN || (visit.kind > V_CLEAN && visit.kind < V_TRIP);
     if (visit.kind == V_CLEAN) {
       const Mark *spot = nullptr;
       for (const Mark &m : pet.marks) if (m.t > 0) spot = &m;
@@ -1571,6 +1573,7 @@ void tripTap(int x, int y) {
 bool infoShut(int x, int y) { return (x >= 254 && y < 52) || x < 30 || x >= 290 || y < 24 || y >= 204; }
 
 void tap(int x, int y) {
+  if (pet.sinceVis > 300 && pet.visT > 45) pet.visT = 15 + random(30);
 #ifdef ILUN_LAB
   if (swallow) { swallow = 0; return; }
   if (menu == M_ALBUM) return albumTap(x, y);
@@ -1677,7 +1680,7 @@ void handleLine(const char *line, Print &out) {
   if (!strcmp(line, "PING")) out.println("PONG ilun 5");
 #ifdef ILUN_LAB
   else if (!strcmp(line, "LDR")) out.println((int)ldr);
-  else if (!strcmp(line, "STAT")) out.printf("v%s away=%d dark=%d off=%d glow=%d claude=%d act=%d sat=%d sick=%d vis=%d visit=%d\r\n", FW_VERSION, gone, pet.s.lightsOff, screenOff, setGlow, pet.claude, pet.act, (int)pet.s.sat, pet.s.sick, (int)pet.visT, visit.kind);
+  else if (!strcmp(line, "STAT")) out.printf("v%s away=%d dark=%d off=%d glow=%d claude=%d act=%d sat=%d sick=%d vis=%d visit=%d since=%d\r\n", FW_VERSION, gone, pet.s.lightsOff, screenOff, setGlow, pet.claude, pet.act, (int)pet.s.sat, pet.s.sick, (int)pet.visT, visit.kind, (int)pet.sinceVis);
   else if (extrasLine(line, out)) {}
   else if (!strncmp(line, "NAME ", 5) && line[5]) { strlcpy(myName, line + 5, sizeof(myName)); prefs.putString("name", myName); out.println("OK"); }
 #endif
