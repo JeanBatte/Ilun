@@ -55,7 +55,7 @@ SPIClass touchSpi(VSPI);
 XPT2046_Touchscreen touch(T_CS, T_IRQ);
 Preferences prefs;
 bool gone = false;
-#define FW_VERSION "0.4.4"
+#define FW_VERSION "0.4.5"
 bool doorbell = false;
 char goneId[36] = "";
 Pet pet;
@@ -1159,7 +1159,6 @@ void drawScene(uint32_t now) {
   }
   drawSky(now, zone, zoneN); drawParty(false);
 #endif
-  drawAndre(now);
   for (const Mark &m : pet.marks) if (m.t > 0) { rect(104 + m.x, FLOOR - 8, 22, 4, rgb(58, 42, 38)); rect(108 + m.x, FLOOR - 10, 14, 8, rgb(58, 42, 38)); }
 
   int frame;
@@ -1181,6 +1180,7 @@ void drawScene(uint32_t now) {
     for (int i = 0; i < 4; i++) { float k = fmodf(tt / 2.2f + i / 4.0f, 1); rect(ax - 12 + i * 8 + sinf(k * 6 + i) * 7, FLOOR - 26 - k * 70, 6 - k * 3, 6 - k * 3, k < 0.5f ? rgb(138, 134, 160) : rgb(90, 86, 104)); }
   } else if (!trip.hide && !gone) { lift = lroundf(couchLift());
     drawPose(Z(SPR, stage * SPR_STAGE + (wake == 1 ? 88 + 8 + 2 : wake == 3 ? 88 + 8 + (wakeT > 0.85f ? 3 : 4) : frame)), catPal, catX + 96, catCell); lift = 0; }
+  drawAndre(now);
   if (shown == A_BURN) for (int i = 0; i < 14; i++) {
     float k = fmodf(tt * 2 + i * 0.37f, 1);
     rect(catX + 40 + (i * 53) % 112 + sinf(k * 7 + i) * 4, FLOOR - 4 - k * (60 + animMs / 30), 8 - k * 5, 10 - k * 5, k < 0.4f ? YELLOW : k < 0.75f ? ORANGE : rgb(232, 65, 46));

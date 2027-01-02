@@ -1327,7 +1327,6 @@ function draw(now) {
   const DECORS = draw.decors || (draw.decors = Decor.rooms(DECOR_CHOICES));
   Decor.paint(g, DECORS[room] || DECORS[0], dim, night, (r, gr, b) => skyAt(night ? 0 : hourNow(), r, gr, b));
   drawSky(DECORS[room] || DECORS[0], now);
-  drawAndre();
   for (const m of s.marks) { g.fillStyle = "#3a2a26"; g.fillRect(64 + m.x + 40, FLOOR - 8, 22, 4); g.fillRect(64 + m.x + 44, FLOOR - 10, 14, 8); }
 
   if (!s.powered) {
@@ -1355,6 +1354,7 @@ function draw(now) {
     for (let i = 0; i < 5; i++) { g.fillStyle = Math.floor(now / 200 + i) % 3 ? "#ff7a1a" : "#ffe066"; g.fillRect(ax - 30 + i * 14 + (i % 2) * 3, FLOOR - 7 - (i * 5) % 11, 3, 3); }
     for (let i = 0; i < 4; i++) { const k = (now / 2200 + i / 4) % 1; g.fillStyle = k < 0.5 ? "#8a86a0" : "#5a5668"; g.fillRect(ax - 12 + i * 8 + Math.sin(k * 6 + i) * 7, FLOOR - 26 - k * 70, 6 - k * 3, 6 - k * 3); }
   } else if (!(visit && visit.hideCat)) g.drawImage(img[stage][sheet], col * FW, row * FH, FW, FH, catX, catY, FW, FH);
+  drawAndre();
   if (act === "burn") for (let i = 0; i < 14; i++) {
     const k = (now / 500 + i * 0.37) % 1, fx0 = catX + 40 + (i * 53) % 112;
     g.fillStyle = k < 0.4 ? "#ffe066" : k < 0.75 ? "#ff7a1a" : "#e8412e"; g.fillRect(fx0 + Math.sin(k * 7 + i) * 4, FLOOR - 4 - k * (60 + animT / 30), 8 - k * 5, 10 - k * 5);
